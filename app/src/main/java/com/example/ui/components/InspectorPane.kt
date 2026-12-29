@@ -7,7 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +21,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -32,8 +33,8 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -42,25 +43,27 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.CaptionPack
 import com.example.data.model.CarouselSlide
-import com.example.data.model.ConfidenceLevel
 import com.example.data.model.CopyTone
 import com.example.data.model.ExtractedProductData
+import com.example.data.model.PostingPlanGenerator
 import com.example.data.model.ProcessingStatus
 import com.example.data.model.ProductItem
+import com.example.data.model.SLIDE_COUNT
 import com.example.data.model.SlideType
+import com.example.data.model.WORD_BUDGET_LIMIT
 import com.example.ui.InspectorTab
 import com.example.ui.StudioUiState
-import com.example.ui.theme.ForgeAmber
 import com.example.ui.theme.ForgeAmberBg
 import com.example.ui.theme.ForgeBorder
 import com.example.ui.theme.ForgeCrimson
@@ -78,10 +81,11 @@ import com.example.ui.theme.ForgeYellowOn
 @Composable
 fun InspectorPane(
     product: ProductItem?,
+    allProducts: List<ProductItem>,
     uiState: StudioUiState,
     onSelectInspectorTab: (InspectorTab) -> Unit,
     onSelectTone: (CopyTone) -> Unit,
-    onUpdateExtracted: ((ExtractedProductData) -> ExtractedProductData) -> Unit,
+    onUpdateExtracted: (String?, (ExtractedProductData) -> ExtractedProductData) -> Unit,
     onGenerateCarousel: () -> Unit,
     onUpdateSlide: (Int, (CarouselSlide) -> CarouselSlide) -> Unit,
     onRegenerateSlide: (Int) -> Unit,
@@ -91,30 +95,38 @@ fun InspectorPane(
     onUpdateCaption: ((CaptionPack) -> CaptionPack) -> Unit,
     onCopyCaption: () -> Unit,
     onCopyText: (String, String) -> Unit,
+    forcedTab: InspectorTab? = null,
+    showTabStrip: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val activeTab = forcedTab ?: uiState.inspectorTab
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(ForgeSurface)
     ) {
-        // Tab strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(ForgeObsidian)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            InspectorTabChip("Fields", uiState.inspectorTab == InspectorTab.FIELDS) {
-                onSelectInspectorTab(InspectorTab.FIELDS)
+        if (showTabStrip) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ForgeObsidian)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                InspectorTabChip("Fields", activeTab == InspectorTab.FIELDS) {
+                    onSelectInspectorTab(InspectorTab.FIELDS)
+                }
+                InspectorTabChip("Copy & Hooks", activeTab == InspectorTab.COPY_HOOKS) {
+                    onSelectInspectorTab(InspectorTab.COPY_HOOKS)
+                }
+                if (forcedTab == null) {
+                    InspectorTabChip("Caption", activeTab == InspectorTab.CAPTION) {
+                        onSelectInspectorTab(InspectorTab.CAPTION)
+                    }
+                }
             }
-            InspectorTabChip("Copy & Hooks", uiState.inspectorTab == InspectorTab.COPY_HOOKS) {
-                onSelectInspectorTab(InspectorTab.COPY_HOOKS)
-            }
-            InspectorTabChip("Caption", uiState.inspectorTab == InspectorTab.CAPTION) {
-                onSelectInspectorTab(InspectorTab.CAPTION)
-            }
+            HorizontalDivider(color = ForgeBorder)
         }
 
         if (product == null) {
@@ -125,7 +137,7 @@ fun InspectorPane(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Select a product in the queue to inspect extracted fields, hooks, slides, and caption pack.",
+                    text = "Select a product in the queue to inspect extracted fields, hooks, slides, and posting plan.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ForgeTextSecondary
                 )
@@ -137,26 +149,26 @@ fun InspectorPane(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (product.status == ProcessingStatus.ERROR) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = ForgeAmberBg,
-                    border = BorderStroke(1.dp, ForgeAmber.copy(alpha = 0.7f)),
+                    border = BorderStroke(1.dp, ForgeYellow.copy(alpha = 0.6f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Screenshot could not be read automatically. Enter details below and tap Build Carousel to generate all 6 slides manually.",
+                        text = "Screenshot could not be read automatically. Enter fields below and tap Build 8 Slides manually.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = ForgeAmber,
-                        modifier = Modifier.padding(10.dp)
+                        color = ForgeYellow,
+                        modifier = Modifier.padding(14.dp)
                     )
                 }
             }
 
-            when (uiState.inspectorTab) {
+            when (activeTab) {
                 InspectorTab.FIELDS -> FieldsTabContent(
                     product = product,
                     isGenerating = uiState.isRegeneratingCopy,
@@ -176,6 +188,7 @@ fun InspectorPane(
                 )
                 InspectorTab.CAPTION -> CaptionTabContent(
                     product = product,
+                    allProducts = allProducts,
                     onUpdateCaption = onUpdateCaption,
                     onCopyCaption = onCopyCaption,
                     onCopyText = onCopyText
@@ -188,22 +201,19 @@ fun InspectorPane(
 }
 
 @Composable
-private fun InspectorTabChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
+private fun InspectorTabChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         color = if (selected) ForgeYellow else ForgeSurfaceElevated,
         border = BorderStroke(1.dp, if (selected) ForgeYellow else ForgeBorder)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) ForgeYellowOn else ForgeTextSecondary,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             maxLines = 1
@@ -215,124 +225,128 @@ private fun InspectorTabChip(
 private fun FieldsTabContent(
     product: ProductItem,
     isGenerating: Boolean,
-    onUpdateExtracted: ((ExtractedProductData) -> ExtractedProductData) -> Unit,
+    onUpdateExtracted: (String?, (ExtractedProductData) -> ExtractedProductData) -> Unit,
     onGenerateCarousel: () -> Unit
 ) {
     val ext = product.extracted
     if (ext.lowConfidenceCount > 0) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(12.dp),
             color = ForgeAmberBg,
-            border = BorderStroke(1.dp, ForgeAmber.copy(alpha = 0.65f)),
+            border = BorderStroke(1.dp, ForgeYellow.copy(alpha = 0.55f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "${ext.lowConfidenceCount} low-confidence field(s) highlighted yellow. Verify before exporting — your edits always win.",
+                text = "${ext.lowConfidenceCount} field(s) marked \"check this\". Your edits always win over AI extraction.",
                 style = MaterialTheme.typography.bodySmall,
-                color = ForgeAmber,
-                modifier = Modifier.padding(10.dp)
+                color = ForgeYellow,
+                modifier = Modifier.padding(14.dp)
             )
         }
     }
 
     ConfidenceField(
-        label = "PRODUCT NAME",
+        label = "Product name",
         value = ext.productName,
         confidence = ext.confidenceOf("productName"),
-        onValueChange = { v -> onUpdateExtracted { it.copy(productName = v) } }
+        isEdited = ext.isEdited("productName"),
+        onValueChange = { v -> onUpdateExtracted("productName") { it.copy(productName = v) } }
     )
     ConfidenceField(
-        label = "BRAND / STORE",
+        label = "Brand / store",
         value = ext.brand,
         confidence = ext.confidenceOf("brand"),
-        onValueChange = { v -> onUpdateExtracted { it.copy(brand = v) } }
+        isEdited = ext.isEdited("brand"),
+        onValueChange = { v -> onUpdateExtracted("brand") { it.copy(brand = v) } }
     )
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ConfidenceField(
-            label = "PRICE",
+            label = "Price",
             value = ext.price,
             confidence = ext.confidenceOf("price"),
+            isEdited = ext.isEdited("price"),
             placeholder = "$19.99",
-            onValueChange = { v -> onUpdateExtracted { it.copy(price = v) } },
+            onValueChange = { v -> onUpdateExtracted("price") { it.copy(price = v) } },
             modifier = Modifier.weight(1f)
         )
         ConfidenceField(
-            label = "ORIG. PRICE",
+            label = "Original price",
             value = ext.originalPrice,
             confidence = ext.confidenceOf("originalPrice"),
+            isEdited = ext.isEdited("originalPrice"),
             placeholder = "$34.99",
-            onValueChange = { v -> onUpdateExtracted { it.copy(originalPrice = v) } },
+            onValueChange = { v -> onUpdateExtracted("originalPrice") { it.copy(originalPrice = v) } },
             modifier = Modifier.weight(1f)
         )
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ConfidenceField(
-            label = "DISCOUNT %",
+            label = "Discount %",
             value = ext.discountPct,
             confidence = ext.confidenceOf("discountPct"),
+            isEdited = ext.isEdited("discountPct"),
             placeholder = "40% off",
-            onValueChange = { v -> onUpdateExtracted { it.copy(discountPct = v) } },
+            onValueChange = { v -> onUpdateExtracted("discountPct") { it.copy(discountPct = v) } },
             modifier = Modifier.weight(1f)
         )
         ConfidenceField(
-            label = "RATING",
+            label = "Rating",
             value = ext.rating,
             confidence = ext.confidenceOf("rating"),
+            isEdited = ext.isEdited("rating"),
             placeholder = "4.8",
-            onValueChange = { v -> onUpdateExtracted { it.copy(rating = v) } },
+            onValueChange = { v -> onUpdateExtracted("rating") { it.copy(rating = v) } },
             modifier = Modifier.weight(1f)
         )
     }
 
     ConfidenceField(
-        label = "UNITS SOLD",
+        label = "Units sold",
         value = ext.unitsSold,
         confidence = ext.confidenceOf("unitsSold"),
+        isEdited = ext.isEdited("unitsSold"),
         placeholder = "12.3K sold",
-        onValueChange = { v -> onUpdateExtracted { it.copy(unitsSold = v) } }
+        onValueChange = { v -> onUpdateExtracted("unitsSold") { it.copy(unitsSold = v) } }
     )
 
     ConfidenceField(
-        label = "KEY FEATURES (one per line)",
+        label = "Key features (one per line)",
         value = ext.features.joinToString("\n"),
         confidence = ext.confidenceOf("features"),
+        isEdited = ext.isEdited("features"),
         singleLine = false,
         minLines = 3,
         placeholder = "Visible feature bullets only",
         onValueChange = { v ->
-            onUpdateExtracted {
+            onUpdateExtracted("features") {
                 it.copy(features = v.lines().map { l -> l.trim() }.filter { l -> l.isNotBlank() })
             }
         }
     )
 
     ConfidenceField(
-        label = "COLORS / VARIANTS (comma separated)",
+        label = "Colors / variants",
         value = ext.variants.joinToString(", "),
         confidence = ext.confidenceOf("variants"),
+        isEdited = ext.isEdited("variants"),
         placeholder = "Black, Cream, Sage",
         onValueChange = { v ->
-            onUpdateExtracted {
+            onUpdateExtracted("variants") {
                 it.copy(variants = v.split(",").map { s -> s.trim() }.filter { s -> s.isNotBlank() })
             }
         }
     )
 
     ConfidenceField(
-        label = "DEAL / SHIPPING BADGES (comma separated)",
+        label = "Deal / shipping badges",
         value = ext.badges.joinToString(", "),
         confidence = ext.confidenceOf("badges"),
+        isEdited = ext.isEdited("badges"),
         placeholder = "Free shipping, Flash deal",
         onValueChange = { v ->
-            onUpdateExtracted {
+            onUpdateExtracted("badges") {
                 it.copy(badges = v.split(",").map { s -> s.trim() }.filter { s -> s.isNotBlank() })
             }
         }
@@ -341,7 +355,12 @@ private fun FieldsTabContent(
     Button(
         onClick = onGenerateCarousel,
         enabled = !isGenerating,
-        colors = ButtonDefaults.buttonColors(containerColor = ForgeYellow, contentColor = ForgeYellowOn),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = ForgeYellow,
+            contentColor = ForgeYellowOn,
+            disabledContainerColor = ForgeSurfaceHigh,
+            disabledContentColor = ForgeTextMuted
+        ),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -349,13 +368,13 @@ private fun FieldsTabContent(
             .testTag("build_carousel_button")
     ) {
         if (isGenerating) {
-            CircularProgressIndicator(color = ForgeYellowOn, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            CircularProgressIndicator(color = ForgeYellow, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Generating 6 Slides…", style = MaterialTheme.typography.labelLarge)
+            Text("Building 8 slides…", style = MaterialTheme.typography.labelLarge)
         } else {
             Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Build / Regenerate Carousel", style = MaterialTheme.typography.labelLarge)
+            Text("Build / Regenerate 8 Slides", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -372,32 +391,69 @@ private fun CopyAndHooksTabContent(
     onUpdateSlide: (Int, (CarouselSlide) -> CarouselSlide) -> Unit,
     onResetSlideImage: (Int) -> Unit
 ) {
-    val activeIdx = uiState.selectedSlideIndex.coerceIn(0, 5)
+    val activeIdx = uiState.selectedSlideIndex.coerceIn(0, SLIDE_COUNT - 1)
+    val slideType = SlideType.fromIndex(activeIdx)
     val slide = product.slides.getOrNull(activeIdx)
         ?: ProductItem.defaultEmptySlides(product.displayTitle)[activeIdx]
+    val activeHookText = product.slides.firstOrNull()?.headline?.trim().orEmpty()
+
+    // Live <50-Word Budget Meter
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = ForgeSurfaceElevated,
+        border = BorderStroke(1.dp, if (product.isOverWordBudget) ForgeCrimson.copy(alpha = 0.65f) else ForgeBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("ON-SLIDE WORD BUDGET", style = MaterialTheme.typography.labelSmall, color = ForgeTextSecondary)
+                WordBudgetPill(product.totalOnSlideWords)
+            }
+            LinearProgressIndicator(
+                progress = { (product.totalOnSlideWords.toFloat() / WORD_BUDGET_LIMIT.toFloat()).coerceIn(0f, 1f) },
+                color = if (product.isOverWordBudget) ForgeCrimson else ForgeYellow,
+                trackColor = ForgeSurfaceHigh,
+                strokeCap = StrokeCap.Round,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+            )
+            Text(
+                text = "Hard rule: under $WORD_BUDGET_LIMIT total words across all 8 slides. Captions don't count.",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (product.isOverWordBudget) ForgeCrimson else ForgeTextMuted
+            )
+        }
+    }
 
     // Tone selector
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("COPY TONE", style = MaterialTheme.typography.labelMedium, color = ForgeTextSecondary)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("COPY TONE", style = MaterialTheme.typography.labelSmall, color = ForgeTextSecondary)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             CopyTone.entries.forEach { tone ->
                 val active = uiState.defaultTone == tone
                 Surface(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { onSelectTone(tone) },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = if (active) ForgeYellow else ForgeSurfaceElevated,
                     border = BorderStroke(1.dp, if (active) ForgeYellow else ForgeBorder)
                 ) {
                     Text(
                         text = tone.displayName,
                         style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         color = if (active) ForgeYellowOn else ForgeTextPrimary,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         maxLines = 1
@@ -407,11 +463,17 @@ private fun CopyAndHooksTabContent(
         }
     }
 
-    OutlinedButton(
+    Button(
         onClick = onGenerateAll,
         enabled = !uiState.isRegeneratingCopy,
-        border = BorderStroke(1.dp, ForgeYellow.copy(alpha = 0.7f)),
-        shape = RoundedCornerShape(10.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = ForgeSurfaceHigh,
+            contentColor = ForgeTextPrimary,
+            disabledContainerColor = ForgeSurfaceElevated,
+            disabledContentColor = ForgeTextMuted
+        ),
+        border = BorderStroke(1.dp, ForgeBorder),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
@@ -419,11 +481,11 @@ private fun CopyAndHooksTabContent(
         if (uiState.isRegeneratingCopy) {
             CircularProgressIndicator(color = ForgeYellow, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Regenerating product copy…", color = ForgeYellow, style = MaterialTheme.typography.labelLarge)
+            Text("Regenerating & checking budget…", style = MaterialTheme.typography.labelLarge)
         } else {
             Icon(Icons.Rounded.Refresh, null, tint = ForgeYellow, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Regenerate All 6 Slides (${uiState.defaultTone.displayName})", color = ForgeYellow, style = MaterialTheme.typography.labelLarge)
+            Text("Regenerate 8 Slides (${uiState.defaultTone.displayName})", style = MaterialTheme.typography.labelLarge)
         }
     }
 
@@ -434,56 +496,48 @@ private fun CopyAndHooksTabContent(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = "SLIDE ${activeIdx + 1}/6 — ${SlideType.fromIndex(activeIdx).label}",
-            style = MaterialTheme.typography.labelMedium,
-            color = ForgeYellow,
-            fontWeight = FontWeight.Bold
-        )
-        TextButton(
-            onClick = { onRegenerateSlide(activeIdx) },
-            enabled = !uiState.isRegeneratingSlide
-        ) {
+        Column {
+            Text(
+                text = "SLIDE ${activeIdx + 1}/$SLIDE_COUNT — ${slideType.label}",
+                style = MaterialTheme.typography.labelMedium,
+                color = ForgeYellow,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "${slide.wordCount}w used • target max ${slideType.maxWordsHint}w",
+                style = MaterialTheme.typography.labelSmall,
+                color = ForgeTextMuted
+            )
+        }
+        TextButton(onClick = { onRegenerateSlide(activeIdx) }, enabled = !uiState.isRegeneratingSlide) {
             if (uiState.isRegeneratingSlide) {
                 CircularProgressIndicator(color = ForgeYellow, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
             } else {
                 Icon(Icons.Rounded.AutoFixHigh, null, tint = ForgeYellow, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Regen Slide", color = ForgeYellow, style = MaterialTheme.typography.labelLarge)
+                Text("Regen", color = ForgeYellow, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
 
-    StyledInputField("KICKER TAG", slide.kicker) { v ->
+    StyledInputField("Kicker tag", slide.kicker) { v ->
         onUpdateSlide(activeIdx) { it.copy(kicker = v) }
     }
     StyledInputField(
-        label = if (activeIdx == 0) "HEADLINE (MAX 7 WORDS)" else "HEADLINE",
+        label = if (activeIdx == 0) "Comparison / shock hook (max 6 words)" else "Headline (max ${slideType.maxWordsHint} words)",
         value = slide.headline,
         singleLine = false,
         minLines = 2
     ) { v ->
         onUpdateSlide(activeIdx) { it.copy(headline = v) }
     }
-    StyledInputField("BODY COPY", slide.body, singleLine = false, minLines = 3) { v ->
+    StyledInputField("Optional subline (leave empty to save words)", slide.body, singleLine = false, minLines = 2) { v ->
         onUpdateSlide(activeIdx) { it.copy(body = v) }
     }
-    if (activeIdx == 2 || activeIdx == 3) {
-        StyledInputField(
-            label = "BULLETS (one per line, max 3)",
-            value = slide.bullets.joinToString("\n"),
-            singleLine = false,
-            minLines = 3
-        ) { v ->
-            onUpdateSlide(activeIdx) {
-                it.copy(bullets = v.lines().map { l -> l.trim() }.filter { l -> l.isNotBlank() })
-            }
-        }
-    }
 
-    // Per-slide AI imagery toggle & reset image button
+    // Per-slide AI imagery toggle & reset image
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         color = ForgeSurfaceElevated,
         border = BorderStroke(1.dp, ForgeBorder),
         modifier = Modifier.fillMaxWidth()
@@ -491,13 +545,13 @@ private fun CopyAndHooksTabContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("AI-generated imagery used", style = MaterialTheme.typography.titleSmall, color = ForgeTextPrimary)
-                Text("Flags the TikTok AI label reminder", style = MaterialTheme.typography.bodySmall, color = ForgeTextSecondary)
+                Text("Flags TikTok's AI label reminder", style = MaterialTheme.typography.bodySmall, color = ForgeTextSecondary)
             }
             Switch(
                 checked = slide.hasAiImagery,
@@ -513,18 +567,18 @@ private fun CopyAndHooksTabContent(
         }
     }
 
-    // Alternative Hook Generator (5 clickable options)
+    // 5 Alternative Comparison / Shock Hooks
     HorizontalDivider(color = ForgeBorder)
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text("5 ALTERNATIVE HOOKS", style = MaterialTheme.typography.labelMedium, color = ForgeTextSecondary)
-        TextButton(
-            onClick = onRegenerateHooks,
-            enabled = !uiState.isRegeneratingHooks
-        ) {
+        Column {
+            Text("5 COMPARISON / SHOCK HOOKS", style = MaterialTheme.typography.labelSmall, color = ForgeTextSecondary)
+            Text("One tap swaps Slide 1 instantly", style = MaterialTheme.typography.bodySmall, color = ForgeTextMuted)
+        }
+        TextButton(onClick = onRegenerateHooks, enabled = !uiState.isRegeneratingHooks) {
             if (uiState.isRegeneratingHooks) {
                 CircularProgressIndicator(color = ForgeYellow, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
             } else {
@@ -537,40 +591,47 @@ private fun CopyAndHooksTabContent(
 
     if (product.alternativeHooks.isEmpty()) {
         Text(
-            text = "Tap \"New 5\" or generate the carousel to get 5 alternative Slide 1 headlines.",
+            text = "Tap \"New 5\" or generate the carousel for 5 comparison/shock Slide 1 hooks.",
             style = MaterialTheme.typography.bodySmall,
             color = ForgeTextMuted
         )
     } else {
-        product.alternativeHooks.forEach { hook ->
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onSwapHook(hook) },
-                shape = RoundedCornerShape(10.dp),
-                color = ForgeSurfaceElevated,
-                border = BorderStroke(1.dp, ForgeBorder)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            product.alternativeHooks.forEach { hook ->
+                val isSelected = hook.trim().equals(activeHookText, ignoreCase = true)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSwapHook(hook) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) ForgeAmberBg else ForgeSurfaceElevated,
+                    border = BorderStroke(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) ForgeYellow else ForgeBorder
+                    )
                 ) {
-                    Text(
-                        text = hook,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ForgeTextPrimary,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Icon(
-                        Icons.Rounded.SwapHoriz,
-                        contentDescription = "Use as Slide 1 hook",
-                        tint = ForgeYellow,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = hook,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSelected) ForgeYellow else ForgeTextPrimary,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            if (isSelected) Icons.Rounded.Check else Icons.Rounded.SwapHoriz,
+                            contentDescription = if (isSelected) "Active Slide 1 hook" else "Swap to Slide 1",
+                            tint = ForgeYellow,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -580,11 +641,14 @@ private fun CopyAndHooksTabContent(
 @Composable
 private fun CaptionTabContent(
     product: ProductItem,
+    allProducts: List<ProductItem>,
     onUpdateCaption: ((CaptionPack) -> CaptionPack) -> Unit,
     onCopyCaption: () -> Unit,
     onCopyText: (String, String) -> Unit
 ) {
     val pack = product.captionPack
+    val plan = remember(allProducts) { PostingPlanGenerator.buildPlan(allProducts) }
+    val thisEntry = remember(plan, product.id) { plan.firstOrNull { it.product.id == product.id } }
 
     if (product.complianceWarnings.isNotEmpty()) {
         ComplianceWarningBanner(product.complianceWarnings)
@@ -601,29 +665,19 @@ private fun CaptionTabContent(
     ) {
         Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text("Copy Caption & Hashtags", style = MaterialTheme.typography.labelLarge)
+        Text("Copy Caption & Hashtags", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
     }
 
-    StyledInputField("HOOK LINE", pack.hookLine, singleLine = false, minLines = 2) { v ->
+    StyledInputField("Hook line", pack.hookLine, singleLine = false, minLines = 2) { v ->
         onUpdateCaption { it.copy(hookLine = v) }
     }
-    StyledInputField(
-        "BENEFIT LINES (one per line)",
-        pack.benefitLines.joinToString("\n"),
-        singleLine = false,
-        minLines = 3
-    ) { v ->
+    StyledInputField("Benefit lines (one per line)", pack.benefitLines.joinToString("\n"), singleLine = false, minLines = 3) { v ->
         onUpdateCaption { it.copy(benefitLines = v.lines().map { l -> l.trim() }.filter { l -> l.isNotBlank() }) }
     }
-    StyledInputField("CTA LINE", pack.ctaLine) { v ->
+    StyledInputField("CTA line", pack.ctaLine) { v ->
         onUpdateCaption { it.copy(ctaLine = v) }
     }
-    StyledInputField(
-        "HASHTAGS (space or comma separated)",
-        pack.hashtags.joinToString(" "),
-        singleLine = false,
-        minLines = 2
-    ) { v ->
+    StyledInputField("Hashtags", pack.hashtags.joinToString(" "), singleLine = false, minLines = 2) { v ->
         onUpdateCaption {
             val tags = v.split(Regex("[\\s,]+"))
                 .map { it.trim() }
@@ -639,24 +693,19 @@ private fun CaptionTabContent(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("PINNED COMMENT STARTER", style = MaterialTheme.typography.labelMedium, color = ForgeTextSecondary)
+        Text("PINNED COMMENT", style = MaterialTheme.typography.labelSmall, color = ForgeTextSecondary)
         TextButton(onClick = { onCopyText("Pinned comment", pack.pinnedComment) }) {
             Icon(Icons.Rounded.ContentCopy, null, tint = ForgeYellow, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
             Text("Copy", color = ForgeYellow, style = MaterialTheme.typography.labelLarge)
         }
     }
-    StyledInputField(
-        label = "A/B/C OR DEBATE QUESTION",
-        value = pack.pinnedComment,
-        singleLine = false,
-        minLines = 2
-    ) { v ->
+    StyledInputField("A/B/C or debate starter", pack.pinnedComment, singleLine = false, minLines = 2) { v ->
         onUpdateCaption { it.copy(pinnedComment = v) }
     }
 
     HorizontalDivider(color = ForgeBorder)
-    Text("POSTING CHECKLIST", style = MaterialTheme.typography.labelMedium, color = ForgeTextSecondary)
+    Text("POSTING CHECKLIST", style = MaterialTheme.typography.labelSmall, color = ForgeTextSecondary)
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -664,27 +713,108 @@ private fun CaptionTabContent(
         border = BorderStroke(1.dp, ForgeBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(6.dp)) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            ChecklistRow("Add TikTok Shop product link", pack.checklistProductLink) { c ->
+                onUpdateCaption { it.copy(checklistProductLink = c) }
+            }
             ChecklistRow(
-                label = "Add TikTok Shop product link",
-                checked = pack.checklistProductLink,
-                onCheckedChange = { c -> onUpdateCaption { it.copy(checklistProductLink = c) } }
-            )
-            ChecklistRow(
-                label = if (product.usesAnyAiImagery) {
-                    "Turn ON AI-generated content label (REQUIRED)"
-                } else {
-                    "Turn ON AI-generated content label (if AI imagery used)"
-                },
+                label = if (product.usesAnyAiImagery) "Turn ON AI content label (REQUIRED)" else "Turn ON AI content label (if AI imagery used)",
                 checked = pack.checklistAiLabel,
-                highlight = product.usesAnyAiImagery,
-                onCheckedChange = { c -> onUpdateCaption { it.copy(checklistAiLabel = c) } }
-            )
-            ChecklistRow(
-                label = "Pin the comment right after posting",
-                checked = pack.checklistPinComment,
-                onCheckedChange = { c -> onUpdateCaption { it.copy(checklistPinComment = c) } }
-            )
+                highlight = product.usesAnyAiImagery
+            ) { c -> onUpdateCaption { it.copy(checklistAiLabel = c) } }
+            ChecklistRow("Pin the comment after posting", pack.checklistPinComment) { c ->
+                onUpdateCaption { it.copy(checklistPinComment = c) }
+            }
+        }
+    }
+
+    // Weekly Posting Plan Card
+    HorizontalDivider(color = ForgeBorder)
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = ForgeSurfaceElevated,
+        border = BorderStroke(1.dp, ForgeBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.CalendarMonth, null, tint = ForgeYellow, modifier = Modifier.size(18.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("WEEKLY POSTING PLAN", style = MaterialTheme.typography.labelSmall, color = ForgeYellow)
+                    Text(
+                        text = "1–2 posts/day • 8–12 carousels/week target",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ForgeTextSecondary
+                    )
+                }
+            }
+
+            if (thisEntry != null) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = ForgeAmberBg,
+                    border = BorderStroke(1.dp, ForgeYellow.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "This product → ${thisEntry.dayLabel} at ${thisEntry.slotLabel}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ForgeYellow,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            plan.take(10).forEach { entry ->
+                val isCurrent = entry.product.id == product.id
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = entry.dayLabel.substringAfter("• "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isCurrent) ForgeYellow else ForgeTextSecondary,
+                        modifier = Modifier.width(34.dp)
+                    )
+                    Text(
+                        text = entry.slotLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ForgeTextMuted,
+                        modifier = Modifier.width(62.dp)
+                    )
+                    Text(
+                        text = entry.product.displayTitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isCurrent) ForgeTextPrimary else ForgeTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            if (plan.size > 10) {
+                Text(
+                    text = "+${plan.size - 10} more scheduled in posting-plan.txt inside the Batch ZIP.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForgeTextMuted
+                )
+            } else {
+                Text(
+                    text = "Full schedule + captions export as posting-plan.txt in Batch ZIP.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForgeTextMuted
+                )
+            }
         }
     }
 }
@@ -710,13 +840,13 @@ private fun ChecklistRow(
             colors = CheckboxDefaults.colors(
                 checkedColor = ForgeEmerald,
                 checkmarkColor = ForgeObsidian,
-                uncheckedColor = if (highlight) ForgeAmber else ForgeTextMuted
+                uncheckedColor = if (highlight) ForgeYellow else ForgeTextMuted
             )
         )
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = if (highlight && !checked) ForgeAmber else ForgeTextPrimary,
+            color = if (highlight && !checked) ForgeYellow else ForgeTextPrimary,
             modifier = Modifier.weight(1f)
         )
     }
@@ -730,8 +860,8 @@ private fun StyledInputField(
     minLines: Int = 1,
     onValueChange: (String) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-        Text(text = label, style = MaterialTheme.typography.labelMedium, color = ForgeTextSecondary)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(text = label, style = MaterialTheme.typography.labelLarge, color = ForgeTextSecondary)
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
@@ -745,7 +875,7 @@ private fun StyledInputField(
                 unfocusedBorderColor = ForgeBorder,
                 cursorColor = ForgeYellow
             ),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         )
     }

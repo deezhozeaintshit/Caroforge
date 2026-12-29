@@ -108,13 +108,61 @@ interface ProductDao {
     suspend fun deleteAll()
 }
 
-@Database(entities = [ProductEntity::class], version = 1, exportSchema = false)
+@Database(
+    entities = [ProductEntity::class, TikTokQueueEntity::class, TikTokLogEntity::class],
+    version = 2,
+    exportSchema = false
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun productDao(): ProductDao
+    abstract fun tikTokQueueDao(): TikTokQueueDao
+    abstract fun tikTokLogDao(): TikTokLogDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS tiktok_queue (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        productId TEXT NOT NULL,
+                        productTitle TEXT NOT NULL,
+                        scheduledAtMs INTEGER NOT NULL,
+                        approvedCaption TEXT NOT NULL,
+                        approvedHashtagsJson TEXT NOT NULL,
+                        approvedPinnedComment TEXT NOT NULL,
+                        aiContentLabel INTEGER NOT NULL,
+                        productLinkChecked INTEGER NOT NULL,
+                        mode TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        publishId TEXT NOT NULL,
+                        errorReason TEXT,
+                        attempts INTEGER NOT NULL,
+                        duplicateConfirmed INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS tiktok_logs (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        timestampMs INTEGER NOT NULL,
+                        productId TEXT NOT NULL,
+                        productTitle TEXT NOT NULL,
+                        mode TEXT NOT NULL,
+                        outcomeStatus TEXT NOT NULL,
+                        tiktokPostId TEXT NOT NULL,
+                        errorReason TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -122,7 +170,10 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "carouselforge.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

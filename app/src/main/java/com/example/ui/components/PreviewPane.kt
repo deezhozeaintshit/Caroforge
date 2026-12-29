@@ -38,7 +38,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,16 +46,19 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ImageStorageManager
-import com.example.data.model.AspectRatioMode
 import com.example.data.model.CarouselTheme
 import com.example.data.model.ProductItem
+import com.example.data.model.SLIDE_COUNT
 import com.example.data.model.SlideType
 import com.example.render.SlideRenderer
 import com.example.ui.StudioUiState
@@ -89,7 +91,7 @@ fun PreviewPane(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val slideIdx = uiState.selectedSlideIndex.coerceIn(0, 5)
+    val slideIdx = uiState.selectedSlideIndex.coerceIn(0, SLIDE_COUNT - 1)
     val aspectFloat = uiState.aspectRatio.widthPx.toFloat() / uiState.aspectRatio.heightPx.toFloat()
 
     Column(
@@ -97,29 +99,37 @@ fun PreviewPane(
             .fillMaxSize()
             .background(ForgeObsidian)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Theme Bar + Ratio Toggle
+        // Header row: Ratio toggle + live word budget pill
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                CarouselTheme.entries.forEach { theme ->
-                    ThemeSwatchChip(
-                        theme = theme,
-                        selected = theme == uiState.theme,
-                        onClick = { onSelectTheme(theme) },
-                        modifier = Modifier.testTag("theme_chip_${theme.name.lowercase()}")
+            if (product != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "${slideIdx + 1}/$SLIDE_COUNT  ${SlideType.fromIndex(slideIdx).label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ForgeTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
+                    WordBudgetPill(product.totalOnSlideWords)
                 }
+            } else {
+                Text(
+                    text = "Slide Preview",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ForgeTextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             Surface(
@@ -129,16 +139,18 @@ fun PreviewPane(
                     .testTag("aspect_ratio_toggle"),
                 shape = RoundedCornerShape(10.dp),
                 color = ForgeSurfaceElevated,
-                border = BorderStroke(1.dp, ForgeYellow.copy(alpha = 0.6f))
+                border = BorderStroke(1.dp, ForgeBorder)
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = uiState.aspectRatio.ratioLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ForgeYellow
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ForgeYellow,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "${uiState.aspectRatio.widthPx}×${uiState.aspectRatio.heightPx}",
@@ -153,29 +165,29 @@ fun PreviewPane(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(380.dp),
-                shape = RoundedCornerShape(16.dp),
+                    .height(400.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = ForgeSurface,
                 border = BorderStroke(1.dp, ForgeBorder)
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(24.dp)) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Icon(
                             Icons.Rounded.Layers,
                             contentDescription = null,
-                            tint = ForgeYellow.copy(alpha = 0.6f),
-                            modifier = Modifier.size(48.dp)
+                            tint = ForgeYellow,
+                            modifier = Modifier.size(44.dp)
                         )
                         Text(
-                            text = "Upload screenshots to preview slides",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "Select or upload a screenshot",
+                            style = MaterialTheme.typography.titleLarge,
                             color = ForgeTextPrimary
                         )
                         Text(
-                            text = "Live preview renders from the exact 1080px Canvas engine used for PNG & ZIP downloads.",
+                            text = "The 8-slide preview renders from the exact 1080px Canvas engine used for PNG & ZIP export.",
                             style = MaterialTheme.typography.bodySmall,
                             color = ForgeTextSecondary
                         )
@@ -185,12 +197,11 @@ fun PreviewPane(
             return@Column
         }
 
-        // Compliance banner visible right above the slide preview if flagged
         if (product.complianceWarnings.isNotEmpty()) {
             ComplianceWarningBanner(product.complianceWarnings)
         }
 
-        // Main Canvas Slide Preview (EXACT parity with exported PNG)
+        // Hero Slide Preview with ONE subtle shadow level on clean neutral backdrop
         val mainBitmap by produceState<Bitmap?>(
             initialValue = null,
             product,
@@ -207,7 +218,7 @@ fun PreviewPane(
                     slideIndex = slideIdx,
                     theme = uiState.theme,
                     ratio = uiState.aspectRatio,
-                    scale = 0.56f // 605x756 or 605x1075 crisp preview
+                    scale = 0.58f
                 )
             }
         }
@@ -220,9 +231,15 @@ fun PreviewPane(
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
                     .aspectRatio(aspectFloat)
-                    .clip(RoundedCornerShape(14.dp))
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = RoundedCornerShape(12.dp),
+                        ambientColor = Color.Black,
+                        spotColor = Color.Black
+                    )
+                    .clip(RoundedCornerShape(12.dp))
                     .background(ForgeSurface)
-                    .border(1.5.dp, ForgeBorder, RoundedCornerShape(14.dp)),
+                    .border(1.dp, ForgeBorder, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 val bmp = mainBitmap
@@ -238,11 +255,10 @@ fun PreviewPane(
                 }
             }
 
-            // Left / Right quick nav arrows
             if (slideIdx > 0) {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = ForgeObsidian.copy(alpha = 0.8f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = ForgeObsidian.copy(alpha = 0.88f),
                     border = BorderStroke(1.dp, ForgeBorder),
                     modifier = Modifier.align(Alignment.CenterStart)
                 ) {
@@ -255,10 +271,10 @@ fun PreviewPane(
                     }
                 }
             }
-            if (slideIdx < 5) {
+            if (slideIdx < SLIDE_COUNT - 1) {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = ForgeObsidian.copy(alpha = 0.8f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = ForgeObsidian.copy(alpha = 0.88f),
                     border = BorderStroke(1.dp, ForgeBorder),
                     modifier = Modifier.align(Alignment.CenterEnd)
                 ) {
@@ -273,14 +289,14 @@ fun PreviewPane(
             }
         }
 
-        // Slide Thumbnail Strip (1..6)
+        // 8-Slide Thumbnail Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            for (i in 0..5) {
+            for (i in 0 until SLIDE_COUNT) {
                 val isSelected = i == slideIdx
                 val thumbBmp by produceState<Bitmap?>(
                     initialValue = null,
@@ -300,7 +316,7 @@ fun PreviewPane(
                             slideIndex = i,
                             theme = uiState.theme,
                             ratio = uiState.aspectRatio,
-                            scale = 0.16f
+                            scale = 0.15f
                         )
                     }
                 }
@@ -308,7 +324,7 @@ fun PreviewPane(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
-                        .width(68.dp)
+                        .width(64.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onSelectSlide(i) }
                         .testTag("slide_thumb_${i + 1}")
@@ -336,7 +352,7 @@ fun PreviewPane(
                         }
                     }
                     Text(
-                        text = "${i + 1} ${SlideType.fromIndex(i).label.take(4)}",
+                        text = "${i + 1} ${shortSlideLabel(SlideType.fromIndex(i))}",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isSelected) ForgeYellow else ForgeTextMuted,
                         maxLines = 1,
@@ -346,7 +362,31 @@ fun PreviewPane(
             }
         }
 
-        // Slide Edit & Regenerate Quick Controls
+        // Visual Mini-Slide Theme Swatch Cards
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "THEME (applies to all products)",
+                style = MaterialTheme.typography.labelSmall,
+                color = ForgeTextSecondary
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CarouselTheme.entries.forEach { theme ->
+                    ThemePreviewCard(
+                        theme = theme,
+                        selected = theme == uiState.theme,
+                        onClick = { onSelectTheme(theme) },
+                        modifier = Modifier.testTag("theme_chip_${theme.name.lowercase()}")
+                    )
+                }
+            }
+        }
+
+        // Action Bar (secondary dark gray buttons + primary electric yellow export button)
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = ForgeSurface,
@@ -354,72 +394,46 @@ fun PreviewPane(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(10.dp),
+                modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
+                    SecondaryActionButton(
+                        label = "Image",
+                        icon = { Icon(Icons.Rounded.Image, null, modifier = Modifier.size(16.dp)) },
                         onClick = onReplaceSlideImage,
-                        border = BorderStroke(1.dp, ForgeBorder),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Icon(Icons.Rounded.Image, null, tint = ForgeTextPrimary, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Replace", color = ForgeTextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                    }
-                    OutlinedButton(
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryActionButton(
+                        label = "Crop",
+                        icon = { Icon(Icons.Rounded.Crop, null, modifier = Modifier.size(16.dp)) },
                         onClick = onAdjustCrop,
-                        border = BorderStroke(1.dp, ForgeBorder),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Icon(Icons.Rounded.Crop, null, tint = ForgeTextPrimary, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Crop", color = ForgeTextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                    }
-                    OutlinedButton(
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryActionButton(
+                        label = "Regen",
+                        loading = uiState.isRegeneratingSlide,
+                        icon = { Icon(Icons.Rounded.AutoFixHigh, null, modifier = Modifier.size(16.dp)) },
                         onClick = onRegenerateSlide,
-                        enabled = !uiState.isRegeneratingSlide,
-                        border = BorderStroke(1.dp, ForgeYellow.copy(alpha = 0.6f)),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        if (uiState.isRegeneratingSlide) {
-                            CircularProgressIndicator(color = ForgeYellow, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                        } else {
-                            Icon(Icons.Rounded.AutoFixHigh, null, tint = ForgeYellow, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Regen", color = ForgeYellow, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                        }
-                    }
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
-                // Export Buttons (Single PNG & Product ZIP)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
+                    SecondaryActionButton(
+                        label = "Slide PNG",
+                        icon = { Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp)) },
                         onClick = onExportSingleSlide,
-                        border = BorderStroke(1.dp, ForgeBorder),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
                             .testTag("export_single_png_button")
-                    ) {
-                        Icon(Icons.Rounded.Download, null, tint = ForgeTextPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Slide PNG", color = ForgeTextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                    }
+                    )
 
                     Button(
                         onClick = onExportProductZip,
@@ -427,8 +441,8 @@ fun PreviewPane(
                             containerColor = ForgeYellow,
                             contentColor = ForgeYellowOn
                         ),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -436,10 +450,53 @@ fun PreviewPane(
                     ) {
                         Icon(Icons.Rounded.FolderZip, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Product ZIP", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Text("8-Slide ZIP", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SecondaryActionButton(
+    label: String,
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    loading: Boolean = false
+) {
+    Button(
+        onClick = onClick,
+        enabled = !loading,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = ForgeSurfaceHigh,
+            contentColor = ForgeTextPrimary,
+            disabledContainerColor = ForgeSurfaceElevated,
+            disabledContentColor = ForgeTextMuted
+        ),
+        border = BorderStroke(1.dp, ForgeBorder),
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+        modifier = modifier.height(48.dp)
+    ) {
+        if (loading) {
+            CircularProgressIndicator(color = ForgeYellow, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+        } else {
+            icon()
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+private fun shortSlideLabel(type: SlideType): String = when (type) {
+    SlideType.HOOK -> "HOOK"
+    SlideType.PROBLEM -> "PROB"
+    SlideType.TWIST -> "TWST"
+    SlideType.FEATURE_1 -> "FT 1"
+    SlideType.FEATURE_2 -> "FT 2"
+    SlideType.FEATURE_3 -> "FT 3"
+    SlideType.PROOF -> "PRUF"
+    SlideType.CTA -> "CTA"
 }

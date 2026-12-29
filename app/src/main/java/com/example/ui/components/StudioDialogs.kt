@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.data.model.CarouselTheme
 import com.example.data.model.CropRegion
 import com.example.data.model.ProductItem
 import com.example.render.ExportResult
@@ -79,16 +80,18 @@ fun ClearBatchConfirmDialog(
         containerColor = ForgeSurface,
         titleContentColor = ForgeTextPrimary,
         textContentColor = ForgeTextSecondary,
+        shape = RoundedCornerShape(12.dp),
         title = { Text("Clear entire batch?") },
         text = {
-            Text("This removes all $count queued products, cropped hero photos, and slide edits from local storage. Make sure you exported your ZIP first.")
+            Text("This removes all $count queued products, cropped photos, and slide edits from local storage. Export your Batch ZIP first if needed.")
         },
         confirmButton = {
-            Button(
+            OutlinedButton(
                 onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(containerColor = ForgeCrimson, contentColor = Color.White)
+                border = BorderStroke(1.dp, ForgeCrimson),
+                shape = RoundedCornerShape(10.dp)
             ) {
-                Text("Clear All")
+                Text("Clear All", color = ForgeCrimson)
             }
         },
         dismissButton = {
@@ -97,6 +100,89 @@ fun ClearBatchConfirmDialog(
             }
         }
     )
+}
+
+@Composable
+fun ThemePickerDialog(
+    selectedTheme: CarouselTheme,
+    onSelectTheme: (CarouselTheme) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = ForgeSurface,
+            border = BorderStroke(1.dp, ForgeBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Slide Theme", style = MaterialTheme.typography.titleLarge, color = ForgeTextPrimary)
+                    Text(
+                        "One tap re-skins every 8-slide carousel in your batch.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ForgeTextSecondary
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ThemePreviewCard(
+                            theme = CarouselTheme.BOLD_COMMERCE,
+                            selected = selectedTheme == CarouselTheme.BOLD_COMMERCE,
+                            onClick = {
+                                onSelectTheme(CarouselTheme.BOLD_COMMERCE)
+                                onDismiss()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ThemePreviewCard(
+                            theme = CarouselTheme.CLEAN_BEAUTY,
+                            selected = selectedTheme == CarouselTheme.CLEAN_BEAUTY,
+                            onClick = {
+                                onSelectTheme(CarouselTheme.CLEAN_BEAUTY)
+                                onDismiss()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ThemePreviewCard(
+                            theme = CarouselTheme.DARK_PREMIUM,
+                            selected = selectedTheme == CarouselTheme.DARK_PREMIUM,
+                            onClick = {
+                                onSelectTheme(CarouselTheme.DARK_PREMIUM)
+                                onDismiss()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ThemePreviewCard(
+                            theme = CarouselTheme.LOUD_TIKTOK,
+                            selected = selectedTheme == CarouselTheme.LOUD_TIKTOK,
+                            onClick = {
+                                onSelectTheme(CarouselTheme.LOUD_TIKTOK)
+                                onDismiss()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
+                    Text("Close", color = ForgeTextSecondary)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -112,7 +198,8 @@ fun ExportDialog(
             AlertDialog(
                 onDismissRequest = {},
                 containerColor = ForgeSurface,
-                title = { Text("Exporting at 1080px…", color = ForgeTextPrimary) },
+                shape = RoundedCornerShape(12.dp),
+                title = { Text("Exporting 1080px PNGs…", color = ForgeTextPrimary) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(state.label, style = MaterialTheme.typography.bodyMedium, color = ForgeTextSecondary)
@@ -146,6 +233,7 @@ fun ExportDialog(
             AlertDialog(
                 onDismissRequest = onDismiss,
                 containerColor = ForgeSurface,
+                shape = RoundedCornerShape(12.dp),
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -156,7 +244,7 @@ fun ExportDialog(
                     }
                 },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = ForgeSurfaceElevated,
@@ -164,15 +252,22 @@ fun ExportDialog(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(res.fileName, style = MaterialTheme.typography.labelMedium, color = ForgeYellow)
                                 Text(
-                                    "${res.itemCount} product(s) • ${res.totalSlides} PNG slide(s) • ${formatFileSize(res.fileSizeBytes)}",
+                                    "${res.itemCount} product(s) • ${res.totalSlides} PNG(s) • ${formatFileSize(res.fileSizeBytes)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ForgeTextSecondary
                                 )
+                                if (res.includesPostingPlan) {
+                                    Text(
+                                        "Includes posting-plan.txt (weekly schedule + captions)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ForgeEmerald
+                                    )
+                                }
                             }
                         }
                         if (res.savedToDownloads) {
@@ -182,16 +277,12 @@ fun ExportDialog(
                                 color = ForgeEmerald
                             )
                         }
-                        Text(
-                            "Tap Share / Save to send directly to Files, Google Drive, or your desktop.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ForgeTextSecondary
-                        )
                     }
                 },
                 confirmButton = {
                     Button(
                         onClick = { onShare(res) },
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ForgeYellow, contentColor = ForgeYellowOn)
                     ) {
                         Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
@@ -210,6 +301,7 @@ fun ExportDialog(
             AlertDialog(
                 onDismissRequest = onDismiss,
                 containerColor = ForgeSurface,
+                shape = RoundedCornerShape(12.dp),
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -223,6 +315,7 @@ fun ExportDialog(
                 confirmButton = {
                     Button(
                         onClick = onDismiss,
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ForgeYellow, contentColor = ForgeYellowOn)
                     ) {
                         Text("OK")
@@ -247,7 +340,7 @@ fun CropEditorDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(12.dp),
             color = ForgeSurface,
             border = BorderStroke(1.dp, ForgeBorder),
             modifier = Modifier.fillMaxWidth()
@@ -255,12 +348,12 @@ fun CropEditorDialog(
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Adjust Product Hero Crop", style = MaterialTheme.typography.titleMedium, color = ForgeTextPrimary)
+                Text("Adjust Hero Crop", style = MaterialTheme.typography.titleLarge, color = ForgeTextPrimary)
                 Text(
-                    "Frame the main product photo without phone chrome or price banners.",
+                    "Frame the product photo cleanly — used full-bleed on Slide 1 and Slide 8.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ForgeTextSecondary
                 )
@@ -290,13 +383,11 @@ fun CropEditorDialog(
                                 val t = top * size.height
                                 val r = right * size.width
                                 val b = bottom * size.height
-                                // Dim outside crop box
                                 val mask = Color(0xAA000000)
                                 drawRect(mask, Offset.Zero, Size(size.width, t))
                                 drawRect(mask, Offset(0f, b), Size(size.width, size.height - b))
                                 drawRect(mask, Offset(0f, t), Size(l, b - t))
                                 drawRect(mask, Offset(r, t), Size(size.width - r, b - t))
-                                // Highlight crop border
                                 drawRect(
                                     color = ForgeYellow,
                                     topLeft = Offset(l, t),
@@ -320,12 +411,14 @@ fun CropEditorDialog(
                     OutlinedButton(
                         onClick = onDismiss,
                         border = BorderStroke(1.dp, ForgeBorder),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f).height(48.dp)
                     ) {
                         Text("Cancel", color = ForgeTextSecondary)
                     }
                     Button(
                         onClick = { onApplyCrop(CropRegion(left, top, right, bottom).clamped()) },
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ForgeYellow, contentColor = ForgeYellowOn),
                         modifier = Modifier.weight(1f).height(48.dp)
                     ) {
@@ -346,7 +439,7 @@ private fun CropSlider(label: String, value: Float, onValueChange: (Float) -> Un
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelLarge,
             color = ForgeTextSecondary,
             modifier = Modifier.width(56.dp)
         )

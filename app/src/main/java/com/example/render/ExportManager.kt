@@ -11,7 +11,10 @@ import androidx.core.content.FileProvider
 import com.example.data.local.ImageStorageManager
 import com.example.data.model.AspectRatioMode
 import com.example.data.model.CarouselTheme
+import com.example.data.model.PostingPlanGenerator
 import com.example.data.model.ProductItem
+import com.example.data.model.SLIDE_COUNT
+import com.example.data.model.WORD_BUDGET_LIMIT
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -34,7 +37,8 @@ data class ExportResult(
     val savedToDownloads: Boolean,
     val itemCount: Int,
     val totalSlides: Int,
-    val fileSizeBytes: Long
+    val fileSizeBytes: Long,
+    val includesPostingPlan: Boolean = false
 )
 
 object ExportManager {
@@ -52,6 +56,7 @@ object ExportManager {
 
     fun formatCaptionTxt(product: ProductItem): String = buildString {
         appendLine("PRODUCT: ${product.displayTitle}")
+        appendLine("SLIDE WORD COUNT: ${product.totalOnSlideWords}/$WORD_BUDGET_LIMIT words")
         if (product.extracted.price.isNotBlank()) {
             append("PRICE: ${product.extracted.price}")
             if (product.extracted.originalPrice.isNotBlank()) {
@@ -71,7 +76,7 @@ object ExportManager {
         appendLine()
         appendLine("========== POSTING CHECKLIST ==========")
         appendLine("[${if (product.captionPack.checklistProductLink) "x" else " "}] Add TikTok Shop product link")
-        appendLine("[${if (product.captionPack.checklistAiLabel || product.usesAnyAiImagery) "x" else " "}] Turn ON AI-generated content label (required if AI imagery was used)")
+        appendLine("[${if (product.captionPack.checklistAiLabel || product.usesAnyAiImagery) "x" else " "}] Turn ON AI-generated content label (if AI imagery was used)")
         appendLine("[${if (product.captionPack.checklistPinComment) "x" else " "}] Pin the comment after posting")
         if (product.complianceWarnings.isNotEmpty()) {
             appendLine()
@@ -137,9 +142,9 @@ object ExportManager {
         val outFile = File(exportsDir(context), zipName)
 
         ZipOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { zip ->
-            for (slideIdx in 0..5) {
+            for (slideIdx in 0 until SLIDE_COUNT) {
                 coroutineContext.ensureActive()
-                onProgress(slideIdx, 6, "Rendering slide ${slideIdx + 1}/6…")
+                onProgress(slideIdx, SLIDE_COUNT, "Rendering slide ${slideIdx + 1}/$SLIDE_COUNT…")
                 val bmp = SlideRenderer.renderSlide(
                     context = context,
                     imageStorage = imageStorage,
@@ -168,7 +173,7 @@ object ExportManager {
             zip.closeEntry()
         }
 
-        onProgress(6, 6, "Finalizing ZIP…")
+        onProgress(SLIDE_COUNT, SLIDE_COUNT, "Finalizing ZIP…")
         val saved = saveToDownloads(context, outFile, zipName, "application/zip")
         ExportResult(
             shareFile = outFile,
@@ -176,7 +181,7 @@ object ExportManager {
             mimeType = "application/zip",
             savedToDownloads = saved,
             itemCount = 1,
-            totalSlides = 6,
+            totalSlides = SLIDE_COUNT,
             fileSizeBytes = outFile.length()
         )
     }
@@ -193,7 +198,7 @@ object ExportManager {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
         val zipName = "carouselforge-batch-${stamp}.zip"
         val outFile = File(exportsDir(context), zipName)
-        val totalSlides = products.size * 6
+        val totalSlides = products.size * SLIDE_COUNT
         var completedSlides = 0
         val usedFolders = mutableMapOf<String, Int>()
 
@@ -204,12 +209,12 @@ object ExportManager {
                 usedFolders[baseSlug] = count
                 val folderName = if (count == 1) baseSlug else "${baseSlug}-${count}"
 
-                for (slideIdx in 0..5) {
+                for (slideIdx in 0 until SLIDE_COUNT) {
                     coroutineContext.ensureActive()
                     onProgress(
                         completedSlides,
                         totalSlides,
-                        "(${idx + 1}/${products.size}) ${product.displayTitle.take(24)} • ${slideIdx + 1}/6"
+                        "(${idx + 1}/${products.size}) ${product.displayTitle.take(22)} • ${slideIdx + 1}/$SLIDE_COUNT"
                     )
                     val bmp = SlideRenderer.renderSlide(
                         context = context,
@@ -239,6 +244,11 @@ object ExportManager {
                 zip.write(formatCaptionTxt(product).toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
             }
+
+            // Root weekly posting schedule file
+            zip.putNextEntry(ZipEntry("posting-plan.txt"))
+            zip.write(PostingPlanGenerator.formatPostingPlanTxt(products).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
         }
 
         onProgress(totalSlides, totalSlides, "ZIP complete!")
@@ -250,6 +260,27 @@ object ExportManager {
             savedToDownloads = saved,
             itemCount = products.size,
             totalSlides = totalSlides,
+            fileSizeBytes = outFile.length(),
+            includesPostingPlan = true
+        )
+    }
+
+    suspend fun exportPostingLogCsv(
+        context: Context,
+        csvContent: String
+    ): ExportResult = withContext(Dispatchers.IO) {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        val fileName = "carouselforge-posting-log-${stamp}.csv"
+        val outFile = File(exportsDir(context), fileName)
+        outFile.writeText(csvContent, Charsets.UTF_8)
+        val saved = saveToDownloads(context, outFile, fileName, "text/csv")
+        ExportResult(
+            shareFile = outFile,
+            fileName = fileName,
+            mimeType = "text/csv",
+            savedToDownloads = saved,
+            itemCount = 1,
+            totalSlides = 0,
             fileSizeBytes = outFile.length()
         )
     }

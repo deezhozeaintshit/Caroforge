@@ -6,6 +6,8 @@ import com.example.data.model.ComplianceWarning
 import com.example.data.model.ConfidenceLevel
 import com.example.data.model.CropRegion
 import com.example.data.model.ExtractedProductData
+import com.example.data.model.ProductItem
+import com.example.data.model.SLIDE_COUNT
 import com.example.data.model.SlideType
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,6 +37,7 @@ object ProductJsonCodec {
         val confObj = JSONObject()
         data.confidences.forEach { (k, v) -> confObj.put(k, v.name) }
         obj.put("confidences", confObj)
+        obj.put("editedFields", JSONArray(data.editedFields.toList()))
         return obj.toString()
     }
 
@@ -74,7 +77,8 @@ object ProductJsonCodec {
                 variants = obj.optJSONArray("variants").toStringList(),
                 badges = obj.optJSONArray("badges").toStringList(),
                 cropRegion = crop,
-                confidences = confMap
+                confidences = confMap,
+                editedFields = obj.optJSONArray("editedFields").toStringList().toSet()
             )
         }.getOrDefault(ExtractedProductData())
     }
@@ -102,13 +106,15 @@ object ProductJsonCodec {
         if (raw.isBlank()) return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
+            val parsed = (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
+                val rawType = o.optString("type")
+                val safeType = runCatching { SlideType.valueOf(rawType) }
+                    .getOrElse { SlideType.fromIndex(i) }
                 val customPath = o.optString("customImagePath").ifBlank { null }
                 CarouselSlide(
-                    index = o.optInt("index", i),
-                    type = runCatching { SlideType.valueOf(o.optString("type")) }
-                        .getOrElse { SlideType.fromIndex(i) },
+                    index = i,
+                    type = safeType,
                     kicker = o.optString("kicker"),
                     headline = o.optString("headline"),
                     body = o.optString("body"),
@@ -117,6 +123,17 @@ object ProductJsonCodec {
                     useProductCrop = o.optBoolean("useProductCrop", true),
                     hasAiImagery = o.optBoolean("hasAiImagery", false)
                 )
+            }
+            // Seamlessly pad legacy 6-slide items up to 8 slides without losing edits
+            if (parsed.size == SLIDE_COUNT) {
+                parsed.mapIndexed { idx, s -> s.copy(index = idx, type = SlideType.fromIndex(idx)) }
+            } else {
+                val defaults = ProductItem.defaultEmptySlides()
+                (0 until SLIDE_COUNT).map { idx ->
+                    val existing = parsed.getOrNull(idx)
+                    if (existing != null) existing.copy(index = idx, type = SlideType.fromIndex(idx))
+                    else defaults[idx]
+                }
             }
         }.getOrDefault(emptyList())
     }
@@ -148,7 +165,7 @@ object ProductJsonCodec {
             CaptionPack(
                 hookLine = o.optString("hookLine"),
                 benefitLines = o.optJSONArray("benefitLines").toStringList(),
-                ctaLine = o.optString("ctaLine", "Tap the product link below to check it out."),
+                ctaLine = o.optString("ctaLine", "Tap the product link below."),
                 hashtags = o.optJSONArray("hashtags").toStringList(),
                 pinnedComment = o.optString("pinnedComment"),
                 checklistProductLink = o.optBoolean("checklistProductLink", false),

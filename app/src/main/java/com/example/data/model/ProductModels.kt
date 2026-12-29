@@ -3,6 +3,17 @@ package com.example.data.model
 import androidx.annotation.FontRes
 import com.example.R
 
+const val SLIDE_COUNT = 8
+const val WORD_BUDGET_LIMIT = 50
+
+fun countWords(text: String): Int {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return 0
+    return trimmed.split(Regex("\\s+")).count { token ->
+        token.any { it.isLetterOrDigit() }
+    }
+}
+
 enum class ProcessingStatus {
     WAITING,
     READING,
@@ -13,7 +24,7 @@ enum class ProcessingStatus {
 enum class ConfidenceLevel(val label: String) {
     HIGH("High"),
     MEDIUM("Med"),
-    LOW("Check"),
+    LOW("check this"),
     NONE("Missing");
 
     val isLow: Boolean get() = this == LOW
@@ -54,17 +65,17 @@ enum class CarouselTheme(
         shortName = "Bold",
         bgColor = 0xFF0A0A0D.toInt(),
         bgSecondaryColor = 0xFF17171C.toInt(),
-        panelColor = 0xEB15161B.toInt(),
-        panelBorderColor = 0xFFFFD400.toInt(),
-        accentColor = 0xFFFFD400.toInt(),
+        panelColor = 0xE80D0D12.toInt(),
+        panelBorderColor = 0xFFFFD60A.toInt(),
+        accentColor = 0xFFFFD60A.toInt(),
         accentSecondaryColor = 0xFFFF9F1C.toInt(),
-        onAccentColor = 0xFF0A0A0D.toInt(),
+        onAccentColor = 0xFF0B0B0F.toInt(),
         textPrimaryColor = 0xFFFFFFFF.toInt(),
         textSecondaryColor = 0xFFD9DCE6.toInt(),
-        pillBgColor = 0xFFFFD400.toInt(),
-        pillTextColor = 0xFF0A0A0D.toInt(),
+        pillBgColor = 0xFFFFD60A.toInt(),
+        pillTextColor = 0xFF0B0B0F.toInt(),
         headlineFontRes = R.font.space_grotesk,
-        bodyFontRes = R.font.plus_jakarta_sans,
+        bodyFontRes = R.font.inter,
         badgeFontRes = R.font.jetbrains_mono,
         isDark = true
     ),
@@ -92,7 +103,7 @@ enum class CarouselTheme(
         shortName = "Luxury",
         bgColor = 0xFF141519.toInt(),
         bgSecondaryColor = 0xFF201F1C.toInt(),
-        panelColor = 0xED1C1D22.toInt(),
+        panelColor = 0xEC16171C.toInt(),
         panelBorderColor = 0xFFD8B45B.toInt(),
         accentColor = 0xFFD8B45B.toInt(),
         accentSecondaryColor = 0xFF8C7132.toInt(),
@@ -111,7 +122,7 @@ enum class CarouselTheme(
         shortName = "Loud",
         bgColor = 0xFF070709.toInt(),
         bgSecondaryColor = 0xFF290A10.toInt(),
-        panelColor = 0xF0FFFFFF.toInt(),
+        panelColor = 0xF2FFFFFF.toInt(),
         panelBorderColor = 0xFFFF2442.toInt(),
         accentColor = 0xFFFF2442.toInt(),
         accentSecondaryColor = 0xFF00F2EA.toInt(),
@@ -121,7 +132,7 @@ enum class CarouselTheme(
         pillBgColor = 0xFFFF2442.toInt(),
         pillTextColor = 0xFFFFFFFF.toInt(),
         headlineFontRes = R.font.oswald,
-        bodyFontRes = R.font.plus_jakarta_sans,
+        bodyFontRes = R.font.inter,
         badgeFontRes = R.font.jetbrains_mono,
         isDark = false
     );
@@ -162,13 +173,17 @@ enum class CopyTone(val displayName: String) {
     }
 }
 
-enum class SlideType(val index: Int, val label: String) {
-    HOOK(0, "HOOK"),
-    PROBLEM(1, "PROBLEM"),
-    FEATURES(2, "FEATURES"),
-    PROOF(3, "PROOF"),
-    OBJECTION(4, "OBJECTION"),
-    CTA(5, "CTA");
+enum class SlideType(val index: Int, val label: String, val maxWordsHint: Int) {
+    HOOK(0, "HOOK", 6),
+    PROBLEM(1, "PROBLEM", 8),
+    TWIST(2, "TWIST", 8),
+    FEATURE_1(3, "FEATURE 1", 6),
+    FEATURE_2(4, "FEATURE 2", 6),
+    FEATURE_3(5, "FEATURE 3", 6),
+    PROOF(6, "PROOF", 8),
+    CTA(7, "CTA", 8);
+
+    val isFeature: Boolean get() = this == FEATURE_1 || this == FEATURE_2 || this == FEATURE_3
 
     companion object {
         fun fromIndex(index: Int): SlideType = entries.getOrElse(index) { HOOK }
@@ -205,11 +220,14 @@ data class ExtractedProductData(
     val variants: List<String> = emptyList(),
     val badges: List<String> = emptyList(),
     val cropRegion: CropRegion = CropRegion(),
-    val confidences: Map<String, ConfidenceLevel> = emptyMap()
+    val confidences: Map<String, ConfidenceLevel> = emptyMap(),
+    val editedFields: Set<String> = emptySet()
 ) {
     fun confidenceOf(field: String): ConfidenceLevel {
         return confidences[field] ?: ConfidenceLevel.NONE
     }
+
+    fun isEdited(field: String): Boolean = field in editedFields
 
     val hasProof: Boolean
         get() = rating.isNotBlank() || unitsSold.isNotBlank() || discountPct.isNotBlank() || badges.isNotEmpty()
@@ -250,12 +268,19 @@ data class CarouselSlide(
     val customImagePath: String? = null,
     val useProductCrop: Boolean = true,
     val hasAiImagery: Boolean = false
-)
+) {
+    /**
+     * Exact on-slide word count toward the hard < 50 word budget.
+     * Excludes chrome labels (kicker, 1/8 counter, SWIPE) and captions.
+     */
+    val wordCount: Int
+        get() = countWords(headline) + countWords(body) + bullets.sumOf { countWords(it) }
+}
 
 data class CaptionPack(
     val hookLine: String = "",
     val benefitLines: List<String> = emptyList(),
-    val ctaLine: String = "Tap the product link below to check it out.",
+    val ctaLine: String = "Tap the product link below.",
     val hashtags: List<String> = listOf("#TikTokShop", "#TikTokMadeMeBuyIt"),
     val pinnedComment: String = "",
     val checklistProductLink: Boolean = false,
@@ -316,20 +341,104 @@ data class ProductItem(
                 .ifBlank { "Product ${orderIndex + 1}" }
         }
 
+    val totalOnSlideWords: Int
+        get() = slides.sumOf { it.wordCount }
+
+    val isOverWordBudget: Boolean
+        get() = totalOnSlideWords >= WORD_BUDGET_LIMIT
+
     val usesAnyAiImagery: Boolean
         get() = slides.any { it.hasAiImagery }
 
     companion object {
         fun defaultEmptySlides(productName: String = ""): List<CarouselSlide> {
-            val label = productName.ifBlank { "Your Product" }
+            val label = productName.split(Regex("\\s+")).take(4).joinToString(" ").ifBlank { "Old way vs this" }
             return listOf(
-                CarouselSlide(0, SlideType.HOOK, kicker = "TIKTOK SHOP FIND", headline = label),
-                CarouselSlide(1, SlideType.PROBLEM, kicker = "THE PROBLEM", headline = "Tired of settling for less?", body = ""),
-                CarouselSlide(2, SlideType.FEATURES, kicker = "KEY FEATURES", headline = "What stands out", bullets = emptyList()),
-                CarouselSlide(3, SlideType.PROOF, kicker = "DETAILS", headline = "Who this is for", bullets = emptyList()),
-                CarouselSlide(4, SlideType.OBJECTION, kicker = "HONEST CHECK", headline = "Worth picking up?", body = ""),
-                CarouselSlide(5, SlideType.CTA, kicker = "SHOP NOW", headline = "Tap the product link below", body = "")
+                CarouselSlide(0, SlideType.HOOK, kicker = "VS", headline = label),
+                CarouselSlide(1, SlideType.PROBLEM, kicker = "PROBLEM", headline = "Still overpaying every month?"),
+                CarouselSlide(2, SlideType.TWIST, kicker = "TWIST", headline = "One swap changes the math."),
+                CarouselSlide(3, SlideType.FEATURE_1, kicker = "1/3", headline = "Built for daily use"),
+                CarouselSlide(4, SlideType.FEATURE_2, kicker = "2/3", headline = "Clean compact setup"),
+                CarouselSlide(5, SlideType.FEATURE_3, kicker = "3/3", headline = "Fast zero-fuss switch"),
+                CarouselSlide(6, SlideType.PROOF, kicker = "FIT", headline = "Who this is for"),
+                CarouselSlide(7, SlideType.CTA, kicker = "SHOP", headline = "Tap the product link below")
             )
+        }
+    }
+}
+
+data class PostingPlanEntry(
+    val dayLabel: String,
+    val slotLabel: String,
+    val weekNumber: Int,
+    val product: ProductItem
+)
+
+object PostingPlanGenerator {
+    private val DAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    private val SLOTS = listOf("12:00 PM", "7:00 PM")
+
+    /**
+     * Spreads products across 7 days at 1-2 posts/day (target 8-12 carousels/week).
+     * Automatically rolls into Week 2+ if more than 14 products are in the batch.
+     */
+    fun buildPlan(products: List<ProductItem>): List<PostingPlanEntry> {
+        if (products.isEmpty()) return emptyList()
+        val entries = mutableListOf<PostingPlanEntry>()
+        val perWeekMax = 14 // 2 posts/day * 7 days
+        products.forEachIndexed { idx, product ->
+            val weekIndex = idx / perWeekMax
+            val withinWeek = idx % perWeekMax
+            val totalInThisWeek = (products.size - weekIndex * perWeekMax).coerceAtMost(perWeekMax)
+
+            // Distribute evenly across Mon..Sun: first 7 fill slot 1, next 7 fill slot 2
+            val dayIndex: Int
+            val slotIndex: Int
+            if (totalInThisWeek <= 7) {
+                dayIndex = withinWeek
+                slotIndex = 0
+            } else {
+                // Alternate filling morning and evening cleanly across days
+                dayIndex = withinWeek % 7
+                slotIndex = withinWeek / 7
+            }
+
+            entries.add(
+                PostingPlanEntry(
+                    dayLabel = "Week ${weekIndex + 1} • ${DAYS[dayIndex]}",
+                    slotLabel = SLOTS[slotIndex.coerceIn(0, 1)],
+                    weekNumber = weekIndex + 1,
+                    product = product
+                )
+            )
+        }
+        return entries.sortedWith(compareBy({ it.weekNumber }, { DAYS.indexOf(it.dayLabel.substringAfter("• ").trim()) }, { it.slotLabel }))
+    }
+
+    fun formatPostingPlanTxt(products: List<ProductItem>): String = buildString {
+        val plan = buildPlan(products)
+        appendLine("CAROUSELFORGE — WEEKLY POSTING PLAN")
+        appendLine("Target cadence: 8–12 carousels/week (1–2 posts/day across 7 days)")
+        appendLine("Total scheduled: ${plan.size} product carousel(s)")
+        appendLine("==========================================================")
+        appendLine()
+
+        plan.forEachIndexed { idx, entry ->
+            val p = entry.product
+            appendLine("${idx + 1}. [${entry.dayLabel} @ ${entry.slotLabel}] ${p.displayTitle}")
+            appendLine("   Words on slides: ${p.totalOnSlideWords}/${WORD_BUDGET_LIMIT}")
+            if (p.extracted.price.isNotBlank()) {
+                appendLine("   Price: ${p.extracted.price}")
+            }
+            appendLine("   --- CAPTION ---")
+            p.captionPack.fullCaptionText().lines().forEach { line ->
+                appendLine("   $line")
+            }
+            appendLine("   --- PINNED COMMENT ---")
+            appendLine("   ${p.captionPack.pinnedComment.ifBlank { "(Add your forced-choice A/B/C comment)" }}")
+            appendLine()
+            appendLine("----------------------------------------------------------")
+            appendLine()
         }
     }
 }

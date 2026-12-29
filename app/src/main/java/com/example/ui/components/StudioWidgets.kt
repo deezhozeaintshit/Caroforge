@@ -3,14 +3,18 @@ package com.example.ui.components
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -20,11 +24,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -38,18 +43,20 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.CarouselTheme
 import com.example.data.model.ComplianceWarning
 import com.example.data.model.ConfidenceLevel
 import com.example.data.model.ProcessingStatus
-import com.example.ui.theme.ForgeAmber
+import com.example.data.model.WORD_BUDGET_LIMIT
 import com.example.ui.theme.ForgeAmberBg
-import com.example.ui.theme.ForgeBlue
-import com.example.ui.theme.ForgeBlueBg
 import com.example.ui.theme.ForgeBorder
 import com.example.ui.theme.ForgeCrimson
 import com.example.ui.theme.ForgeCrimsonBg
@@ -61,6 +68,7 @@ import com.example.ui.theme.ForgeTextMuted
 import com.example.ui.theme.ForgeTextPrimary
 import com.example.ui.theme.ForgeTextSecondary
 import com.example.ui.theme.ForgeYellow
+import com.example.ui.theme.ForgeYellowOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -92,21 +100,46 @@ fun rememberThumbnailBitmap(path: String?, maxDim: Int = 220): Bitmap? {
 
 @Composable
 fun StatusPill(status: ProcessingStatus, modifier: Modifier = Modifier) {
-    val (label, fg, bg, icon) = when (status) {
-        ProcessingStatus.WAITING -> Quad("WAITING", ForgeTextSecondary, ForgeSurfaceHigh, Icons.Rounded.HourglassTop)
-        ProcessingStatus.READING -> Quad("READING", ForgeBlue, ForgeBlueBg, Icons.Rounded.AutoAwesome)
-        ProcessingStatus.READY -> Quad("READY", ForgeEmerald, ForgeEmeraldBg, Icons.Rounded.CheckCircle)
-        ProcessingStatus.ERROR -> Quad("ERROR", ForgeCrimson, ForgeCrimsonBg, Icons.Rounded.ErrorOutline)
+    val (label, fg, bg) = when (status) {
+        ProcessingStatus.WAITING -> Triple("WAITING", ForgeTextSecondary, ForgeSurfaceHigh)
+        ProcessingStatus.READING -> Triple("READING", ForgeYellow, ForgeAmberBg)
+        ProcessingStatus.READY -> Triple("READY", ForgeEmerald, ForgeEmeraldBg)
+        ProcessingStatus.ERROR -> Triple("ERROR", ForgeCrimson, ForgeCrimsonBg)
     }
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
             .background(bg)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .border(1.dp, fg.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(12.dp))
+        when (status) {
+            ProcessingStatus.READING -> CircularProgressIndicator(
+                color = fg,
+                strokeWidth = 1.6.dp,
+                modifier = Modifier.size(10.dp)
+            )
+            ProcessingStatus.READY -> Icon(
+                Icons.Rounded.CheckCircle,
+                contentDescription = label,
+                tint = fg,
+                modifier = Modifier.size(12.dp)
+            )
+            ProcessingStatus.ERROR -> Icon(
+                Icons.Rounded.ErrorOutline,
+                contentDescription = label,
+                tint = fg,
+                modifier = Modifier.size(12.dp)
+            )
+            ProcessingStatus.WAITING -> Icon(
+                Icons.Rounded.HourglassTop,
+                contentDescription = label,
+                tint = fg,
+                modifier = Modifier.size(12.dp)
+            )
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -116,7 +149,69 @@ fun StatusPill(status: ProcessingStatus, modifier: Modifier = Modifier) {
     }
 }
 
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+@Composable
+fun WordBudgetPill(wordCount: Int, modifier: Modifier = Modifier) {
+    val over = wordCount >= WORD_BUDGET_LIMIT
+    val near = wordCount >= 44 && !over
+    val fg = when {
+        over -> ForgeCrimson
+        near -> ForgeYellow
+        else -> ForgeEmerald
+    }
+    val bg = when {
+        over -> ForgeCrimsonBg
+        near -> ForgeAmberBg
+        else -> ForgeEmeraldBg
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .border(1.dp, fg.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        if (over) {
+            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = fg, modifier = Modifier.size(13.dp))
+        }
+        Text(
+            text = "$wordCount/$WORD_BUDGET_LIMIT words",
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun DashedUploadContainer(
+    highlight: Boolean = false,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val strokeColor = if (highlight) ForgeYellow else ForgeBorder
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (highlight) ForgeAmberBg else ForgeSurfaceElevated)
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawRoundRect(
+                color = strokeColor,
+                cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                style = Stroke(
+                    width = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                )
+            )
+        }
+        Box(modifier = Modifier.padding(16.dp)) {
+            content()
+        }
+    }
+}
 
 @Composable
 fun ComplianceWarningBanner(
@@ -131,7 +226,7 @@ fun ComplianceWarningBanner(
         border = BorderStroke(1.dp, ForgeCrimson.copy(alpha = 0.55f))
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
@@ -174,6 +269,7 @@ fun ConfidenceField(
     label: String,
     value: String,
     confidence: ConfidenceLevel,
+    isEdited: Boolean,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     placeholder: String = "",
@@ -181,69 +277,98 @@ fun ConfidenceField(
     minLines: Int = 1
 ) {
     val isLow = confidence.isLow
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (isLow) ForgeAmber else ForgeTextSecondary
-            )
-            if (confidence != ConfidenceLevel.NONE || value.isNotBlank()) {
-                val (badgeText, badgeColor, badgeBg) = when (confidence) {
-                    ConfidenceLevel.HIGH -> Triple("HIGH", ForgeEmerald, ForgeEmeraldBg)
-                    ConfidenceLevel.MEDIUM -> Triple("MED", ForgeBlue, ForgeBlueBg)
-                    ConfidenceLevel.LOW -> Triple("CHECK", ForgeAmber, ForgeAmberBg)
-                    ConfidenceLevel.NONE -> Triple("MANUAL", ForgeTextMuted, ForgeSurfaceHigh)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (isLow) ForgeYellow else ForgeTextSecondary
+                )
+                if (isEdited) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(ForgeYellow)
+                    )
                 }
+            }
+            if (isLow) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .background(badgeBg)
+                        .background(ForgeAmberBg)
+                        .border(1.dp, ForgeYellow.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = badgeText,
+                        text = "check this",
                         style = MaterialTheme.typography.labelSmall,
-                        color = badgeColor
+                        color = ForgeYellow
                     )
                 }
             }
         }
 
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            placeholder = {
-                Text(
-                    placeholder.ifBlank { "Not visible in screenshot" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ForgeTextMuted
-                )
-            },
-            singleLine = singleLine,
-            minLines = minLines,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = ForgeTextPrimary),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = if (isLow) ForgeAmberBg.copy(alpha = 0.65f) else ForgeSurfaceElevated,
-                unfocusedContainerColor = if (isLow) ForgeAmberBg.copy(alpha = 0.5f) else ForgeSurfaceElevated,
-                focusedBorderColor = if (isLow) ForgeAmber else ForgeYellow,
-                unfocusedBorderColor = if (isLow) ForgeAmber.copy(alpha = 0.85f) else ForgeBorder,
-                cursorColor = ForgeYellow
-            ),
-            shape = RoundedCornerShape(10.dp),
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
-        )
+                .height(IntrinsicSize.Min)
+                .clip(RoundedCornerShape(12.dp))
+        ) {
+            if (isLow) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .fillMaxHeight()
+                        .background(ForgeYellow)
+                )
+            }
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                placeholder = {
+                    Text(
+                        placeholder.ifBlank { "Not visible in screenshot" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ForgeTextMuted
+                    )
+                },
+                singleLine = singleLine,
+                minLines = minLines,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = ForgeTextPrimary),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = if (isLow) ForgeAmberBg.copy(alpha = 0.5f) else ForgeSurfaceElevated,
+                    unfocusedContainerColor = if (isLow) ForgeAmberBg.copy(alpha = 0.35f) else ForgeSurfaceElevated,
+                    focusedBorderColor = ForgeYellow,
+                    unfocusedBorderColor = if (isLow) ForgeYellow.copy(alpha = 0.45f) else ForgeBorder,
+                    cursorColor = ForgeYellow
+                ),
+                shape = if (isLow) {
+                    RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
+                } else RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+            )
+        }
     }
 }
 
+/**
+ * Visual swatch card displaying an actual mini slide preview of the theme,
+ * instead of a bare color dot.
+ */
 @Composable
-fun ThemeSwatchChip(
+fun ThemePreviewCard(
     theme: CarouselTheme,
     selected: Boolean,
     onClick: () -> Unit,
@@ -252,34 +377,106 @@ fun ThemeSwatchChip(
     Surface(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(10.dp))
+            .width(104.dp)
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) ForgeSurfaceHigh else ForgeSurfaceElevated,
+        shape = RoundedCornerShape(12.dp),
+        color = ForgeSurfaceElevated,
         border = BorderStroke(
             width = if (selected) 2.dp else 1.dp,
             color = if (selected) ForgeYellow else ForgeBorder
         )
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            // Mini slide preview mockup
             Box(
                 modifier = Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
+                    .fillMaxWidth()
+                    .height(62.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(Color(theme.bgColor))
-                    .border(2.5.dp, Color(theme.accentColor), CircleShape)
-            )
-            Text(
-                text = theme.shortName,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (selected) ForgeYellow else ForgeTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+                    .border(1.dp, Color(theme.panelBorderColor).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(6.dp)
+            ) {
+                // Top kicker pill
+                Box(
+                    modifier = Modifier
+                        .width(24.dp)
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color(theme.accentColor))
+                        .align(Alignment.TopStart)
+                )
+                // Mini slide counter 1/8
+                Box(
+                    modifier = Modifier
+                        .width(14.dp)
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color(theme.textPrimaryColor).copy(alpha = 0.35f))
+                        .align(Alignment.TopEnd)
+                )
+                // Mini headline backing panel
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(theme.panelColor))
+                        .border(1.dp, Color(theme.panelBorderColor).copy(alpha = 0.45f), RoundedCornerShape(5.dp))
+                        .padding(horizontal = 5.dp, vertical = 5.dp)
+                        .align(Alignment.BottomStart),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.85f)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(theme.textPrimaryColor))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(theme.accentColor))
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = theme.shortName,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) ForgeYellow else ForgeTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(ForgeYellow),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = "Selected theme",
+                            tint = ForgeYellowOn,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

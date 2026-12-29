@@ -8,7 +8,9 @@ import com.example.data.model.ConfidenceLevel
 import com.example.data.model.CopyTone
 import com.example.data.model.CropRegion
 import com.example.data.model.ExtractedProductData
+import com.example.data.model.SLIDE_COUNT
 import com.example.data.model.SlideType
+import com.example.data.model.WORD_BUDGET_LIMIT
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -51,7 +53,8 @@ private val TRANSIENT_PHRASES = listOf(
 data class GeneratedCarouselResult(
     val slides: List<CarouselSlide>,
     val alternativeHooks: List<String>,
-    val captionPack: CaptionPack
+    val captionPack: CaptionPack,
+    val autoShortened: Boolean = false
 )
 
 data class RegeneratedSlideResult(
@@ -110,14 +113,10 @@ class CarouselAiService {
 
     private val slideObjectSchema = Schema.obj(
         properties = mapOf(
-            "slideIndex" to Schema.integer(description = "0 to 5"),
-            "kicker" to Schema.string(description = "Short uppercase tag, 1-3 words"),
-            "headline" to Schema.string(description = "Bold slide headline"),
-            "body" to Schema.string(description = "Concise high-impact body copy"),
-            "bullets" to Schema.array(
-                items = Schema.string(),
-                description = "Short bullet lines (used for features/proof slides)"
-            )
+            "slideIndex" to Schema.integer(description = "0 to 7"),
+            "kicker" to Schema.string(description = "Short 1-word uppercase tag (VS, PROBLEM, TWIST, 1/3, 2/3, 3/3, PROOF, SHOP)"),
+            "headline" to Schema.string(description = "Ultra-short one-idea slide text matching strict word cap"),
+            "body" to Schema.string(description = "Keep empty unless needed for slide 7 proof numbers")
         )
     )
 
@@ -125,11 +124,11 @@ class CarouselAiService {
         properties = mapOf(
             "slides" to Schema.array(
                 items = slideObjectSchema,
-                description = "Exactly 6 slides indexed 0 through 5"
+                description = "Exactly 8 slides indexed 0 through 7"
             ),
             "alternativeHooks" to Schema.array(
                 items = Schema.string(),
-                description = "5 alternative pattern-interrupt hook headlines (each max 7 words)"
+                description = "5 alternative comparison or shock-style hooks (max 6 words each, NO questions, NO generic claims)"
             ),
             "captionHook" to Schema.string(description = "Punchy opening line for TikTok caption"),
             "captionBenefits" to Schema.array(
@@ -149,10 +148,9 @@ class CarouselAiService {
 
     private val singleSlideSchema = Schema.obj(
         properties = mapOf(
-            "kicker" to Schema.string(description = "Short uppercase tag, 1-3 words"),
-            "headline" to Schema.string(description = "Bold slide headline"),
-            "body" to Schema.string(description = "Concise high-impact body copy"),
-            "bullets" to Schema.array(items = Schema.string())
+            "kicker" to Schema.string(description = "Short 1-word uppercase tag"),
+            "headline" to Schema.string(description = "Ultra-short one-idea slide headline"),
+            "body" to Schema.string(description = "Optional short line; usually empty to stay under 50 total words")
         )
     )
 
@@ -160,7 +158,7 @@ class CarouselAiService {
         properties = mapOf(
             "alternativeHooks" to Schema.array(
                 items = Schema.string(),
-                description = "Exactly 5 distinct hook headlines, max 7 words each"
+                description = "Exactly 5 distinct comparison/shock hooks, max 6 words each, NO questions"
             )
         )
     )
@@ -195,10 +193,10 @@ class CarouselAiService {
     }
 
     private val primarySingleSlideModel by lazy {
-        buildModel(PRIMARY_MODEL, ThinkingLevel.LOW, singleSlideSchema, 4096)
+        buildModel(PRIMARY_MODEL, ThinkingLevel.LOW, singleSlideSchema, 2048)
     }
     private val fallbackSingleSlideModel by lazy {
-        buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, singleSlideSchema, 4096)
+        buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, singleSlideSchema, 2048)
     }
 
     private val primaryHooksModel by lazy {
@@ -282,49 +280,97 @@ class CarouselAiService {
         extracted: ExtractedProductData,
         tone: CopyTone
     ): GeneratedCarouselResult {
+        var best = requestEightSlideCarousel(extracted, tone, shortenTarget = null)
+        var autoShortened = false
+
+        // Hard rule: auto-regenerate shorter if total on-slide words >= 50
+        var attempt = 0
+        while (best.slides.sumOf { it.wordCount } >= WORD_BUDGET_LIMIT && attempt < 2) {
+            attempt++
+            val currentCount = best.slides.sumOf { it.wordCount }
+            Log.w(TAG, "Generated carousel was $currentCount words (>= $WORD_BUDGET_LIMIT); auto-shortening (attempt $attempt)")
+            val tighter = requestEightSlideCarousel(
+                extracted = extracted,
+                tone = tone,
+                shortenTarget = 38 - (attempt * 4),
+                previousSlides = best.slides
+            )
+            if (tighter.slides.sumOf { it.wordCount } < currentCount) {
+                best = tighter
+                autoShortened = true
+            }
+        }
+
+        return best.copy(autoShortened = autoShortened)
+    }
+
+    private suspend fun requestEightSlideCarousel(
+        extracted: ExtractedProductData,
+        tone: CopyTone,
+        shortenTarget: Int?,
+        previousSlides: List<CarouselSlide>? = null
+    ): GeneratedCarouselResult {
         val factSheet = buildFactSheet(extracted)
         val proofInstruction = if (extracted.hasProof) {
-            "Slide 4 (index 3) is PROOF: headline highlighting real social proof or value, body short punchy summary, bullets containing ONLY the verified rating, units sold, discount %, and/or deal badges from the fact sheet."
+            "Slide 7 (index 6, PROOF): ONLY verified proof from facts (rating, units sold, discount %, or deal badge). MAX 8 words total."
         } else {
-            "Slide 4 (index 3) becomes WHO THIS IS FOR: because NO rating, sold count, discount, or deal badges exist in the screenshot, DO NOT invent proof. Instead give kicker 'WHO IT FITS', headline 'Built for people who...', and 3 realistic buyer-fit bullet lines grounded in the product type."
+            "Slide 7 (index 6, PROOF): NO proof exists in screenshot — DO NOT invent stats. Use kicker 'FIT' and write 'Who this is for' in MAX 8 words total."
         }
-        val urgencyInstruction = if (extracted.hasDealBadge) {
-            "A real deal badge is present (${extracted.badges.joinToString()}), so Slide 6 may briefly reference that badge. Still NEVER invent countdown timers or fake stock counts."
+        val priceNote = if (extracted.price.isNotBlank()) {
+            "Include exact price ${extracted.price}."
         } else {
-            "NO deal badge is present. Do NOT use urgency, scarcity, countdowns, or 'limited time' wording on Slide 6."
+            "Do NOT mention any price."
         }
+        val shortenDirective = if (shortenTarget != null && previousSlides != null) {
+            val prev = previousSlides.joinToString("\n") { "Slide ${it.index + 1}: ${it.headline} ${it.body}".trim() }
+            """
+            URGENT SHORTENING PASS:
+            Your previous draft exceeded 50 words on slides! Rewrite ALL 8 slides dramatically shorter so the TOTAL word count across ALL 8 slides is UNDER $shortenTarget WORDS (hard max 49 words).
+            Previous draft to compress:
+            $prev
+            """.trimIndent()
+        } else ""
 
         val prompt = """
-            Generate a high-converting 6-slide TikTok Shop photo carousel and caption pack strictly grounded in the extracted facts below.
+            Generate a viral, high-retention 8-slide TikTok Shop photo slideshow and caption pack strictly grounded in the extracted facts below.
             TONE: ${tone.displayName} (${toneGuide(tone)})
+            $shortenDirective
 
-            EXTRACTED FACTS (ONLY SOURCE OF TRUTH — NEVER INVENT FACTS, PRICES, RATINGS, SOLD COUNTS, OR DISCOUNTS):
+            EXTRACTED FACTS (ONLY SOURCE OF TRUTH — NEVER INVENT PRICES, RATINGS, SOLD COUNTS, OR DISCOUNTS):
             $factSheet
 
-            SLIDE STRUCTURE (exactly 6 slides, indexed 0..5):
-            - Slide 1 (index 0, HOOK): Big bold pattern-interrupt headline, MAXIMUM 7 WORDS. Very punchy. Kicker 2 words max. Body short 1-line hook enhancer.
-            - Slide 2 (index 1, PROBLEM): Plain spoken everyday language describing the exact frustration this product addresses. Short readable sentences.
-            - Slide 3 (index 2, FEATURES): Headline 'Why it stands out' (or tone variant). Put exactly 3 short, scannable feature bullets grounded in the extracted features/product type.
+            HARD GLOBAL WORD BUDGET:
+            - The SUM of ALL words in `headline` + `body` across ALL 8 slides MUST BE STRICTLY UNDER 50 WORDS (aim for 34–44 words total!).
+            - Put `body` as "" on almost every slide! ONE idea per slide, ultra-punchy poster copy!
+            - Caption text does NOT count toward the 50-word slide budget.
+
+            EXACT 8-SLIDE STRUCTURE (indexed 0..7):
+            - Slide 1 (0, HOOK): COMPARISON or SHOCK hook ONLY. MAX 6 words. NO questions (no '?'). NO "You need this". NO generic bold claims. Examples of the pattern: "Salon prices vs this", "I stopped paying for X", "Nobody talks about this ${extracted.price.ifBlank { "$12" }} fix".
+            - Slide 2 (1, PROBLEM): One short line. MAX 8 words.
+            - Slide 3 (2, TWIST): What makes this product different. MAX 8 words.
+            - Slide 4 (3, FEATURE_1): Single feature #1. MAX 6 words. (Rendered with checkmark)
+            - Slide 5 (4, FEATURE_2): Single feature #2. MAX 6 words. (Rendered with checkmark)
+            - Slide 6 (5, FEATURE_3): Single feature #3. MAX 6 words. (Rendered with checkmark)
             - $proofInstruction
-            - Slide 5 (index 4, OBJECTION): Answer the #1 skeptical reason someone hesitates before buying, honestly and directly.
-            - Slide 6 (index 5, CTA): Headline MUST include "Tap the product link below". Remind the exact price ONLY if provided in facts. $urgencyInstruction
+            - Slide 8 (7, CTA): "Tap the product link below" + price if visible. MAX 8 words. $priceNote No fake countdowns or scarcity.
 
-            COMPLIANCE GUARDRAILS (STRICT):
+            HOOK RULES (CRITICAL):
+            - Slide 1 AND all 5 `alternativeHooks` MUST be comparison or shock style ONLY.
+            - ZERO questions (never end with '?'). ZERO "You need this". ZERO generic hype claims.
+            - Max 6 words per hook.
+
+            COMPLIANCE GUARDRAILS:
             - NO medical, cure, treat, diagnose, clinical, FDA, or health claims unless verbatim in extracted facts.
-            - NO weight-loss, fat-burning, income, or guaranteed-results claims.
-            - NO before/after claims. NO "best in the world", "#1", or "miracle" superlatives.
-            - If mentioning any dollar price or discount %, it MUST match the extracted price/discount verbatim.
-            - Keep all slide body text punchy and concise (under 24 words per slide body, under 9 words per bullet) so it renders huge (>=48px) and super readable on mobile!
-
-            ALTERNATIVE HOOKS:
-            - Provide 5 completely distinct hook headlines for Slide 1 (max 7 words each).
+            - NO weight-loss, fat-burn, income, or guaranteed-results claims.
+            - NO before/after claims as results promises, NO "best in the world" / "miracle" superlatives.
+            - Prices and discounts MUST match extracted facts verbatim.
 
             CAPTION PACK:
             - captionHook: catchy opening line
             - captionBenefits: 2-3 short benefit lines
             - captionCta: CTA pointing to product link below
             - hashtags: 6-8 hashtags mixing product, niche, and ALWAYS include #TikTokShop and #TikTokMadeMeBuyIt
-            - pinnedComment: a forced-choice A, B, or C question or lighthearted debate starter that gets real comments.
+            - pinnedComment: forced-choice question (A, B, or C) or harmless debate starter.
         """.trimIndent()
 
         val jsonText = runStreamWithFallback(primaryCarouselModel, fallbackCarouselModel) { model ->
@@ -341,20 +387,32 @@ class CarouselAiService {
 
         val obj = JSONObject(jsonText)
         val slidesArr = obj.optJSONArray("slides") ?: JSONArray()
-        val parsedSlides = (0..5).map { idx ->
+        val parsedSlides = (0 until SLIDE_COUNT).map { idx ->
             val sObj = findSlideJson(slidesArr, idx)
             val defaultType = SlideType.fromIndex(idx)
+            val defaultKicker = when (defaultType) {
+                SlideType.HOOK -> "VS"
+                SlideType.FEATURE_1 -> "1/3"
+                SlideType.FEATURE_2 -> "2/3"
+                SlideType.FEATURE_3 -> "3/3"
+                SlideType.PROOF -> if (extracted.hasProof) "PROOF" else "FIT"
+                SlideType.CTA -> "SHOP"
+                else -> defaultType.label
+            }
             CarouselSlide(
                 index = idx,
                 type = defaultType,
-                kicker = sObj?.optString("kicker")?.trim().orEmpty().ifBlank { defaultType.label },
+                kicker = sObj?.optString("kicker")?.trim().orEmpty().ifBlank { defaultKicker },
                 headline = sObj?.optString("headline")?.trim().orEmpty(),
-                body = sObj?.optString("body")?.trim().orEmpty(),
-                bullets = sObj?.optJSONArray("bullets").toCleanList()
+                body = sObj?.optString("body")?.trim().orEmpty()
             )
         }
 
-        val altHooks = obj.optJSONArray("alternativeHooks").toCleanList().take(5)
+        val altHooks = obj.optJSONArray("alternativeHooks").toCleanList()
+            .filterNot { it.contains("?") || it.lowercase().contains("you need this") }
+            .ifEmpty { obj.optJSONArray("alternativeHooks").toCleanList() }
+            .take(5)
+
         val rawTags = obj.optJSONArray("hashtags").toCleanList()
             .map { if (it.startsWith("#")) it else "#$it" }
             .toMutableList()
@@ -365,7 +423,7 @@ class CarouselAiService {
             hookLine = obj.optString("captionHook").trim(),
             benefitLines = obj.optJSONArray("captionBenefits").toCleanList().take(3),
             ctaLine = obj.optString("captionCta").trim()
-                .ifBlank { "Tap the product link below to check it out." },
+                .ifBlank { "Tap the product link below." },
             hashtags = rawTags.distinctBy { it.lowercase() }.take(8),
             pinnedComment = obj.optString("pinnedComment").trim()
         )
@@ -383,22 +441,23 @@ class CarouselAiService {
         tone: CopyTone
     ): RegeneratedSlideResult {
         val extraRule = when (slideType) {
-            SlideType.HOOK -> "Maximum 7 words for headline. Pattern-interrupt style."
-            SlideType.FEATURES -> "Provide 3 crisp short bullets (max 8 words each)."
+            SlideType.HOOK -> "COMPARISON or SHOCK hook ONLY. MAX 6 words. NO questions, NO 'You need this', NO generic claims."
+            SlideType.PROBLEM -> "One short problem line. MAX 8 words."
+            SlideType.TWIST -> "What makes this different. MAX 8 words."
+            SlideType.FEATURE_1, SlideType.FEATURE_2, SlideType.FEATURE_3 -> "One crisp feature ONLY. MAX 6 words."
             SlideType.PROOF -> if (extracted.hasProof) {
-                "Only cite verified proof from facts (rating, units sold, discount, badges)."
+                "Verified proof from facts ONLY. MAX 8 words."
             } else {
-                "No proof exists in screenshot — write 'WHO THIS IS FOR' with 3 buyer-fit bullets."
+                "No proof exists — write 'Who this is for' in MAX 8 words."
             }
-            SlideType.CTA -> "Headline must direct to tap the product link below. No fake urgency."
-            else -> "Keep headline punchy and body under 22 words."
+            SlideType.CTA -> "Include 'Tap the product link below' + price if visible. MAX 8 words. No fake urgency."
         }
 
         val prompt = """
-            Rewrite ONLY the ${slideType.label} slide (index ${slideType.index}) for a TikTok Shop carousel.
+            Rewrite ONLY slide ${slideType.index + 1}/8 (${slideType.label}) for a TikTok Shop slideshow.
             TONE: ${tone.displayName} (${toneGuide(tone)})
-            RULES: $extraRule
-            NO invented prices/ratings/discounts, NO medical/weight-loss/income/before-after/superlative claims.
+            RULE: $extraRule
+            Keep `body` empty unless strictly required. NO invented numbers/claims, NO medical/weight-loss/income/superlatives.
 
             EXTRACTED FACTS:
             ${buildFactSheet(extracted)}
@@ -417,7 +476,7 @@ class CarouselAiService {
             kicker = obj.optString("kicker").trim().ifBlank { slideType.label },
             headline = obj.optString("headline").trim(),
             body = obj.optString("body").trim(),
-            bullets = obj.optJSONArray("bullets").toCleanList()
+            bullets = emptyList()
         )
     }
 
@@ -426,10 +485,13 @@ class CarouselAiService {
         tone: CopyTone
     ): List<String> {
         val prompt = """
-            Generate 5 fresh, scroll-stopping TikTok Shop Slide 1 hook headlines.
-            Each headline MUST be 7 words or fewer.
-            TONE: ${tone.displayName} (${toneGuide(tone)})
-            Strict compliance: no medical, weight-loss, income, before/after, superlative, or invented numbers.
+            Generate 5 fresh COMPARISON or SHOCK-style Slide 1 hook headlines for TikTok Shop.
+            RULES (STRICT):
+            - MAX 6 words per hook.
+            - Comparison or shock style ONLY (e.g. "Salon prices vs this", "I stopped paying for X", "Nobody talks about this ${extracted.price.ifBlank { "$12" }} fix").
+            - NO questions (no '?'). NO "You need this". NO generic bold claims.
+            - Strict compliance: no medical, weight-loss, income, superlatives, or invented numbers.
+            TONE: ${tone.displayName}
 
             EXTRACTED FACTS:
             ${buildFactSheet(extracted)}
@@ -444,7 +506,10 @@ class CarouselAiService {
         }
 
         val obj = JSONObject(jsonText)
-        return obj.optJSONArray("alternativeHooks").toCleanList().take(5)
+        return obj.optJSONArray("alternativeHooks").toCleanList()
+            .filterNot { it.contains("?") }
+            .ifEmpty { obj.optJSONArray("alternativeHooks").toCleanList() }
+            .take(5)
     }
 
     // ---------- Helpers ----------
@@ -463,10 +528,10 @@ class CarouselAiService {
     }
 
     private fun toneGuide(tone: CopyTone): String = when (tone) {
-        CopyTone.HYPE -> "High-energy, punchy, scroll-stopping, enthusiastic without violating compliance"
-        CopyTone.HONEST_REVIEW -> "Grounded, candid, trustworthy everyday buyer voice, balanced and real"
-        CopyTone.FUNNY -> "Relatable, lightly sarcastic, witty self-aware TikTok humor"
-        CopyTone.PROBLEM_SOLUTION -> "Direct, practical, sharp pain-point focus with crisp clarity"
+        CopyTone.HYPE -> "Blunt, punchy, scroll-stopping, high contrast"
+        CopyTone.HONEST_REVIEW -> "Dry, candid, real buyer voice, zero fluff"
+        CopyTone.FUNNY -> "Relatable, lightly sarcastic, sharp TikTok humor"
+        CopyTone.PROBLEM_SOLUTION -> "Direct, surgical, stark pain-to-fix clarity"
     }
 
     private fun findSlideJson(arr: JSONArray, index: Int): JSONObject? {

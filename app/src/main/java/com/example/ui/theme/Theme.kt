@@ -12,10 +12,10 @@ private val ForgeDarkColorScheme = darkColorScheme(
     onPrimary = ForgeYellowOn,
     primaryContainer = ForgeYellowDim,
     onPrimaryContainer = ForgeYellow,
-    secondary = ForgeBlue,
-    onSecondary = ForgeObsidian,
-    secondaryContainer = ForgeBlueBg,
-    onSecondaryContainer = ForgeBlue,
+    secondary = ForgeSurfaceHigh,
+    onSecondary = ForgeTextPrimary,
+    secondaryContainer = ForgeSurfaceElevated,
+    onSecondaryContainer = ForgeTextPrimary,
     tertiary = ForgeEmerald,
     onTertiary = ForgeObsidian,
     tertiaryContainer = ForgeEmeraldBg,
@@ -40,11 +40,11 @@ private val ForgeDarkColorScheme = darkColorScheme(
 )
 
 val ForgeShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp)
 )
 
 @Composable

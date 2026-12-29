@@ -53,9 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ProcessingStatus
 import com.example.data.model.ProductItem
+import com.example.data.model.WORD_BUDGET_LIMIT
 import com.example.ui.MAX_BATCH_SIZE
 import com.example.ui.StudioUiState
-import com.example.ui.theme.ForgeAmber
 import com.example.ui.theme.ForgeBorder
 import com.example.ui.theme.ForgeCrimson
 import com.example.ui.theme.ForgeEmerald
@@ -97,226 +97,222 @@ fun QueuePane(
         modifier = modifier
             .fillMaxSize()
             .background(ForgeSurface)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Upload & Clipboard Drop Zone
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = ForgeSurfaceElevated,
-            border = BorderStroke(1.5.dp, ForgeYellow.copy(alpha = if (products.isEmpty()) 0.7f else 0.35f)),
-            modifier = Modifier.fillMaxWidth()
+        // Sticky header upload zone
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            DashedUploadContainer(
+                highlight = products.isEmpty(),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onPickImages)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = if (products.isEmpty()) "Add TikTok Shop Screenshots" else "Batch Queue ($total/$MAX_BATCH_SIZE)",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = ForgeTextPrimary
+                            text = if (products.isEmpty()) "Drop up to 60 screenshots" else "Queue ($total/$MAX_BATCH_SIZE)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ForgeTextPrimary,
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "PNG, JPG, WebP • 1 to 60 at once",
+                            text = "TikTok Shop product pages • PNG, JPG, WebP",
                             style = MaterialTheme.typography.bodySmall,
                             color = ForgeTextSecondary
                         )
                     }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = onPickImages,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ForgeYellow,
-                            contentColor = ForgeYellowOn
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("upload_screenshots_button")
-                    ) {
-                        Icon(
-                            Icons.Rounded.AddPhotoAlternate,
-                            contentDescription = "Add screenshots",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add Images", style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                    }
-
-                    OutlinedButton(
-                        onClick = onPasteClipboard,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, ForgeBorder),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("paste_clipboard_button")
-                    ) {
-                        Icon(
-                            Icons.Rounded.ContentPaste,
-                            contentDescription = "Paste image from clipboard",
-                            tint = ForgeTextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Paste", color = ForgeTextPrimary, style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-        }
-
-        // Batch Progress Banner (shown when queue has items)
-        AnimatedVisibility(visible = products.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = ForgeSurfaceElevated,
-                border = BorderStroke(1.dp, ForgeBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "$readyCount/$total ready" + (if (errorCount > 0) " • $errorCount err" else ""),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (readyCount == total && total > 0) ForgeEmerald else ForgeTextPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = when {
-                                uiState.isBatchPaused && waitingCount > 0 -> "PAUSED"
-                                readingCount > 0 -> "PROCESSING"
-                                waitingCount > 0 -> "QUEUED"
-                                else -> "COMPLETE"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = when {
-                                uiState.isBatchPaused -> ForgeAmber
-                                readingCount > 0 -> ForgeYellow
-                                else -> ForgeEmerald
-                            }
-                        )
-                    }
-
-                    val progressFraction = if (total > 0) doneCount.toFloat() / total.toFloat() else 0f
-                    LinearProgressIndicator(
-                        progress = { progressFraction.coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = if (uiState.isBatchPaused) ForgeAmber else ForgeYellow,
-                        trackColor = ForgeSurfaceHigh,
-                        strokeCap = StrokeCap.Round
-                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (hasActiveQueue) {
-                            if (uiState.isBatchPaused) {
-                                TextButton(
-                                    onClick = onResume,
-                                    modifier = Modifier.testTag("resume_batch_button")
-                                ) {
-                                    Icon(Icons.Rounded.PlayArrow, null, tint = ForgeEmerald, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Resume", color = ForgeEmerald, style = MaterialTheme.typography.labelLarge)
-                                }
-                            } else {
-                                TextButton(
-                                    onClick = onPause,
-                                    modifier = Modifier.testTag("pause_batch_button")
-                                ) {
-                                    Icon(Icons.Rounded.Pause, null, tint = ForgeAmber, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Pause", color = ForgeAmber, style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
-                            TextButton(
-                                onClick = onCancelBatch,
-                                modifier = Modifier.testTag("cancel_batch_button")
-                            ) {
-                                Icon(Icons.Rounded.Close, null, tint = ForgeCrimson, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(2.dp))
-                                Text("Stop", color = ForgeCrimson, style = MaterialTheme.typography.labelLarge)
-                            }
-                        } else if (errorCount > 0) {
-                            TextButton(onClick = onRetryAllErrors) {
-                                Icon(Icons.Rounded.Refresh, null, tint = ForgeYellow, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Retry Errors", color = ForgeYellow, style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        IconButton(
-                            onClick = onClearBatchClick,
-                            modifier = Modifier.testTag("clear_batch_button")
+                        Button(
+                            onClick = onPickImages,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForgeYellow,
+                                contentColor = ForgeYellowOn
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("upload_screenshots_button")
                         ) {
                             Icon(
-                                Icons.Rounded.DeleteSweep,
-                                contentDescription = "Clear batch",
-                                tint = ForgeTextSecondary,
-                                modifier = Modifier.size(20.dp)
+                                Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = "Add screenshots",
+                                modifier = Modifier.size(18.dp)
                             )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add Images", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+
+                        Button(
+                            onClick = onPasteClipboard,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForgeSurfaceHigh,
+                                contentColor = ForgeTextPrimary
+                            ),
+                            border = BorderStroke(1.dp, ForgeBorder),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("paste_clipboard_button")
+                        ) {
+                            Icon(
+                                Icons.Rounded.ContentPaste,
+                                contentDescription = "Paste image from clipboard",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Paste", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+
+            // Batch Progress Strip
+            AnimatedVisibility(visible = products.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ForgeSurfaceElevated,
+                    border = BorderStroke(1.dp, ForgeBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "$readyCount/$total ready" + (if (errorCount > 0) " • $errorCount err" else ""),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (readyCount == total && total > 0) ForgeEmerald else ForgeTextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = when {
+                                    uiState.isBatchPaused && waitingCount > 0 -> "PAUSED"
+                                    readingCount > 0 -> "RUNNING"
+                                    waitingCount > 0 -> "QUEUED"
+                                    else -> "DONE"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when {
+                                    uiState.isBatchPaused -> ForgeYellow
+                                    readingCount > 0 -> ForgeYellow
+                                    else -> ForgeEmerald
+                                }
+                            )
+                        }
+
+                        val progress = if (total > 0) doneCount.toFloat() / total.toFloat() else 0f
+                        LinearProgressIndicator(
+                            progress = { progress.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = ForgeYellow,
+                            trackColor = ForgeSurfaceHigh,
+                            strokeCap = StrokeCap.Round
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (hasActiveQueue) {
+                                if (uiState.isBatchPaused) {
+                                    TextButton(onClick = onResume, modifier = Modifier.testTag("resume_batch_button")) {
+                                        Icon(Icons.Rounded.PlayArrow, null, tint = ForgeYellow, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Resume", color = ForgeYellow, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                } else {
+                                    TextButton(onClick = onPause, modifier = Modifier.testTag("pause_batch_button")) {
+                                        Icon(Icons.Rounded.Pause, null, tint = ForgeTextPrimary, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Pause", color = ForgeTextPrimary, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
+                                TextButton(onClick = onCancelBatch, modifier = Modifier.testTag("cancel_batch_button")) {
+                                    Icon(Icons.Rounded.Close, null, tint = ForgeCrimson, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(2.dp))
+                                    Text("Cancel", color = ForgeCrimson, style = MaterialTheme.typography.labelLarge)
+                                }
+                            } else if (errorCount > 0) {
+                                TextButton(onClick = onRetryAllErrors) {
+                                    Icon(Icons.Rounded.Refresh, null, tint = ForgeYellow, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Retry Errors", color = ForgeYellow, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            OutlinedButton(
+                                onClick = onClearBatchClick,
+                                border = BorderStroke(1.dp, ForgeCrimson.copy(alpha = 0.5f)),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("clear_batch_button")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteSweep,
+                                    contentDescription = "Clear batch",
+                                    tint = ForgeCrimson,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Empty State or Product Queue List
+        // Scrollable Queue List
         if (products.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ForgeObsidian.copy(alpha = 0.5f))
-                    .padding(24.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ForgeObsidian,
+                    border = BorderStroke(1.dp, ForgeBorder),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        Icons.Rounded.AddPhotoAlternate,
-                        contentDescription = null,
-                        tint = ForgeYellow.copy(alpha = 0.65f),
-                        modifier = Modifier.size(44.dp)
-                    )
-                    Text(
-                        text = "No screenshots queued yet",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = ForgeTextPrimary
-                    )
-                    Text(
-                        text = "Pick 1 to 60 TikTok Shop product pages. Each one is read by Gemini vision, hero-cropped, turned into 6 slides + caption, and saved locally.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ForgeTextSecondary
-                    )
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "No screenshots in queue",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ForgeTextPrimary
+                        )
+                        Text(
+                            text = "Every product becomes an 8-slide TikTok slideshow under 50 words with comparison hooks, compliance checks, and a weekly posting plan.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ForgeTextSecondary
+                        )
+                    }
                 }
             }
         } else {
@@ -325,7 +321,7 @@ fun QueuePane(
                     .fillMaxWidth()
                     .weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)
             ) {
                 itemsIndexed(products, key = { _, it -> it.id }) { idx, item ->
                     ProductQueueCard(
@@ -367,21 +363,22 @@ private fun ProductQueueCard(
             width = if (selected) 2.dp else 1.dp,
             color = when {
                 selected -> ForgeYellow
-                item.status == ProcessingStatus.ERROR -> ForgeCrimson.copy(alpha = 0.5f)
+                item.status == ProcessingStatus.ERROR -> ForgeCrimson.copy(alpha = 0.6f)
                 else -> ForgeBorder
             }
         )
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(ForgeObsidian),
+                        .background(ForgeObsidian)
+                        .padding(0.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (thumb != null) {
@@ -409,24 +406,24 @@ private fun ProductQueueCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         StatusPill(item.status)
-                        if (item.extracted.price.isNotBlank()) {
+                        if (item.status == ProcessingStatus.READY) {
                             Text(
-                                text = item.extracted.price,
+                                text = "${item.totalOnSlideWords}/$WORD_BUDGET_LIMIT w",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ForgeYellow
+                                color = if (item.isOverWordBudget) ForgeCrimson else ForgeTextSecondary
                             )
                         }
                         if (lowConfCount > 0) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(ForgeAmber.copy(alpha = 0.18f))
+                                    .background(ForgeYellow.copy(alpha = 0.16f))
                                     .padding(horizontal = 5.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = "$lowConfCount?",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ForgeAmber
+                                    color = ForgeYellow
                                 )
                             }
                         }
@@ -449,7 +446,10 @@ private fun ProductQueueCard(
                     )
 
                     Text(
-                        text = item.errorMessage ?: item.statusDetail,
+                        text = item.errorMessage ?: buildString {
+                            if (item.extracted.price.isNotBlank()) append("${item.extracted.price} • ")
+                            append(item.statusDetail)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (item.status == ProcessingStatus.ERROR) ForgeCrimson else ForgeTextSecondary,
                         maxLines = 1,
@@ -457,25 +457,23 @@ private fun ProductQueueCard(
                     )
                 }
 
-                Column {
-                    if (item.status == ProcessingStatus.ERROR) {
-                        IconButton(onClick = onRetry) {
-                            Icon(
-                                Icons.Rounded.Refresh,
-                                contentDescription = "Retry product",
-                                tint = ForgeYellow,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    } else {
-                        IconButton(onClick = onDelete) {
-                            Icon(
-                                Icons.Rounded.DeleteOutline,
-                                contentDescription = "Remove product",
-                                tint = ForgeTextMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                if (item.status == ProcessingStatus.ERROR) {
+                    IconButton(onClick = onRetry) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = "Retry product",
+                            tint = ForgeYellow,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                } else {
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "Remove product",
+                            tint = ForgeTextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
