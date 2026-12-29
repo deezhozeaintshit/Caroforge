@@ -1,0 +1,6 @@
+{
+  "name": "CarouselForge",
+  "description": "Batch TikTok Shop screenshot-to-carousel generator with Gemini vision extraction, 6-slide Canvas rendering at 1080x1350/1080x1920, compliance checks, and ZIP export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

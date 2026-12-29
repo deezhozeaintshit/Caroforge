@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">CarouselForge</string>
+    <string name="studio_subtitle">TikTok Shop Carousel Studio</string>
+    <string name="action_upload_batch">Add Screenshots</string>
+    <string name="action_paste_clipboard">Paste</string>
+    <string name="action_export_batch">Export Batch</string>
+    <string name="action_clear_batch">Clear Batch</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_retry">Retry</string>
+    <string name="empty_queue_title">Drop up to 60 screenshots</string>
+    <string name="empty_queue_subtitle">Pick TikTok Shop product page screenshots or paste from clipboard to start generating 6-slide carousels.</string>
+    <string name="error_unreadable_screenshot">Could not read screenshot — edit fields manually to build your carousel.</string>
+    <string name="nav_queue">Queue</string>
+    <string name="nav_preview">Preview</string>
+    <string name="nav_inspect">Inspect</string>
+</resources>
